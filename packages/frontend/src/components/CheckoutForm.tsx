@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, ArrowRight, Check, Loader2, Paperclip, QrCode, ShoppingBag, Truck, User } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, Loader2, Minus, Plus, Paperclip, QrCode, ShoppingBag, Truck, User } from "lucide-react";
 import { loadProfile, saveProfile, useCart } from "../lib/cart";
 import { api, ApiError, uploadReceipt } from "../lib/api";
 import { rm } from "../lib/format";
@@ -24,6 +24,8 @@ export function CheckoutForm({ signedIn, rekaWeb }: { signedIn: boolean; rekaWeb
   const [placed, setPlaced] = useState(false);
   const [shop, setShop] = useState<ShopDetail | null>(null);
   const [proof, setProof] = useState<{ url: string; name: string } | null>(null);
+  const [balance, setBalance] = useState<number | null>(null);
+  const [redeem, setRedeem] = useState(0); // whole RM
   const [uploading, setUploading] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
 
@@ -39,6 +41,13 @@ export function CheckoutForm({ signedIn, rekaWeb }: { signedIn: boolean; rekaWeb
     if (ready && !cart && !placed) router.replace("/cart");
   }, [ready, cart, placed, router]);
 
+  // Loyalty balance for the redemption control (silently absent if signed out).
+  useEffect(() => {
+    api<{ balance: number }>("/v1/loyalty")
+      .then((v) => setBalance(v.balance))
+      .catch(() => setBalance(null));
+  }, []);
+
   // The payment QR lives on the shop record; fetch it once per cart shop.
   useEffect(() => {
     if (!cart) return;
@@ -50,6 +59,8 @@ export function CheckoutForm({ signedIn, rekaWeb }: { signedIn: boolean; rekaWeb
   }, [cart?.shopSlug]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const qr = shop?.paymentQr ?? null;
+  const maxRedeemRm = balance == null ? 0 : Math.min(Math.floor(balance / 100), Math.floor(subtotal / 100));
+  const payable = subtotal - redeem * 100;
 
   function submitDetails(event: React.FormEvent) {
     event.preventDefault();
@@ -89,6 +100,7 @@ export function CheckoutForm({ signedIn, rekaWeb }: { signedIn: boolean; rekaWeb
           type: "delivery",
           deliveryAddress,
           paymentProof: proof.url,
+          pointsToUse: redeem * 100,
           note,
           items: cart.lines.map((l) => ({ productId: l.productId, qty: l.qty, note: l.note })),
         },
@@ -175,6 +187,26 @@ export function CheckoutForm({ signedIn, rekaWeb }: { signedIn: boolean; rekaWeb
 
         {step === "pay" && (
           <div className="space-y-4">
+            {maxRedeemRm > 0 && (
+              <section className="rounded-3xl bg-white p-5 shadow-card">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <h2 className="font-extrabold">Loyalty points</h2>
+                    <p className="text-xs text-mute">{balance} points available · 100 = RM 1</p>
+                  </div>
+                  <div className="flex items-center gap-1 rounded-2xl bg-stone-100 p-1">
+                    <button type="button" onClick={() => setRedeem((r) => Math.max(0, r - 1))} disabled={redeem <= 0} aria-label="Redeem less" className="grid h-9 w-9 place-items-center rounded-xl bg-white shadow-sm disabled:opacity-40">
+                      <Minus size={15} />
+                    </button>
+                    <span className="w-16 text-center font-extrabold">−RM {redeem.toFixed(2)}</span>
+                    <button type="button" onClick={() => setRedeem((r) => Math.min(maxRedeemRm, r + 1))} disabled={redeem >= maxRedeemRm} aria-label="Redeem more" className="grid h-9 w-9 place-items-center rounded-xl bg-white shadow-sm disabled:opacity-40">
+                      <Plus size={15} />
+                    </button>
+                  </div>
+                </div>
+              </section>
+            )}
+
             {qr ? (
               <section className="rounded-3xl bg-white p-5 shadow-card">
                 <h2 className="font-extrabold flex items-center gap-2"><QrCode size={18} className="text-brand-600" /> Scan to pay {cart.shopName}</h2>

@@ -138,6 +138,8 @@ struct OrderInput {
     #[serde(default)]
     payment_proof: Option<String>,
     #[serde(default)]
+    points_to_use: i64,
+    #[serde(default)]
     note: String,
     items: Vec<OrderItemInput>,
 }
@@ -310,6 +312,24 @@ async fn create_order(
     let subtotal =
         i32::try_from(subtotal).map_err(|_| ApiError::invalid("Order total is too large"))?;
     let total = subtotal;
+
+    // Loyalty redemption: whole-RM blocks (100 points = RM 1 = 100 sen),
+    // never more than the order total, and only with a customer session.
+    let points_to_use = input.points_to_use;
+    if points_to_use < 0 || (points_to_use != 0 && points_to_use % 100 != 0) {
+        return Err(ApiError::invalid(
+            "Points must be redeemed in blocks of 100 (RM 1)",
+        ));
+    }
+    if points_to_use > 0 && customer_id.is_none() {
+        return Err(ApiError::unauthorized_customer());
+    }
+    if points_to_use > i64::from(total) {
+        return Err(ApiError::invalid(
+            "You cannot redeem more points than the order total",
+        ));
+    }
+    let points_discount = points_to_use as i32; // 1 point = 1 sen
     let id = new_order_id();
     let payment_submitted_at = crate::now();
 
@@ -343,8 +363,8 @@ async fn create_order(
         .await?;
 
     sqlx::query(
-        "INSERT INTO orders (id, code, shop_id, customer_name, customer_phone, order_type, table_no, delivery_address, note, subtotal, total, payment_proof, payment_submitted_at, customer_id)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)",
+        "INSERT INTO orders (id, code, shop_id, customer_name, customer_phone, order_type, table_no, delivery_address, note, subtotal, total, payment_proof, payment_submitted_at, customer_id, points_used, points_discount)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)",
     )
     .bind(&id)
     .bind(&code)
@@ -360,8 +380,20 @@ async fn create_order(
     .bind(&payment_proof)
     .bind(payment_submitted_at)
     .bind(customer_id)
+    .bind(points_to_use)
+    .bind(points_discount)
     .execute(&mut *tx)
     .await?;
+    if points_to_use > 0 {
+        super::loyalty::adjust(
+            &mut tx,
+            customer_id.expect("checked above"),
+            -points_to_use,
+            "redeemed",
+            Some(&id),
+        )
+        .await?;
+    }
     for (product_id, qty, item_note) in &items {
         let (pname, price, image, _) = &products[product_id];
         sqlx::query(

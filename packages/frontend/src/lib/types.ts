@@ -53,6 +53,10 @@ export type Order = {
   deliveryAddress: string | null;
   paymentProof: string | null;
   paymentSubmittedAt: number | null;
+  pointsUsed: number;
+  pointsDiscount: number;
+  pointsEarned: number;
+  payable: number;
   note: string;
   subtotal: number;
   total: number;

@@ -165,6 +165,9 @@ export function OrdersBoard({ initialShops, initialOrders }: { initialShops: Sho
                         : <><Store size={13} /> Pickup</>}
                   </span>
                   <span className="inline-flex items-center gap-1 rounded-lg bg-stone-100 px-2 py-1">{o.customerName}</span>
+                  {o.pointsDiscount > 0 && (
+                    <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 px-2 py-1 text-emerald-700">−{rm(o.pointsDiscount)} loyalty</span>
+                  )}
                   <a href={`tel:${o.customerPhone}`} className="inline-flex items-center gap-1 rounded-lg bg-stone-100 px-2 py-1 hover:bg-stone-200"><Phone size={12} /> {o.customerPhone}</a>
                   {late && <span className="inline-flex items-center gap-1 rounded-lg bg-rose-50 px-2 py-1 text-rose-700"><Clock size={12} /> Past {o.prepTimeMin} min</span>}
                 </div>
@@ -188,7 +191,7 @@ export function OrdersBoard({ initialShops, initialOrders }: { initialShops: Sho
                 )}
                 <footer className="mt-auto border-t border-line px-5 py-4">
                   <div className="flex items-center justify-between text-sm">
-                    <span className="font-extrabold">{rm(o.total)}</span>
+                    <span className="font-extrabold">{o.pointsDiscount > 0 ? rm(o.payable) : rm(o.total)}{o.pointsDiscount > 0 && <span className="ml-1 text-xs font-semibold text-mute line-through">{rm(o.total)}</span>}</span>
                     <span className="flex items-center gap-2">
                     {o.paymentProof && (
                       <a href={o.paymentProof} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 rounded-lg bg-sky-50 px-2.5 py-1 text-xs font-bold text-sky-700 hover:bg-sky-100">

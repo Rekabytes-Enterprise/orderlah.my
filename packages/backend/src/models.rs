@@ -56,7 +56,7 @@ pub fn category(row: &PgRow) -> Value {
     })
 }
 
-pub const ORDER_SELECT: &str = "SELECT o.id, o.code, o.shop_id, o.customer_name, o.customer_phone, o.order_type, o.table_no, o.delivery_address, o.note, o.subtotal, o.total, o.status, o.payment_method, o.payment_status, o.payment_proof, o.payment_submitted_at, o.created_at, o.updated_at, s.name AS shop_name, s.slug AS shop_slug, s.logo AS shop_logo, s.address AS shop_address, s.prep_time_min FROM orders o JOIN shops s ON s.id = o.shop_id";
+pub const ORDER_SELECT: &str = "SELECT o.id, o.code, o.shop_id, o.customer_name, o.customer_phone, o.order_type, o.table_no, o.delivery_address, o.note, o.subtotal, o.total, o.status, o.payment_method, o.payment_status, o.payment_proof, o.payment_submitted_at, o.points_used, o.points_discount, o.points_earned, o.created_at, o.updated_at, s.name AS shop_name, s.slug AS shop_slug, s.logo AS shop_logo, s.address AS shop_address, s.prep_time_min FROM orders o JOIN shops s ON s.id = o.shop_id";
 
 /// Turns order rows into JSON with their items, using one extra query.
 pub async fn orders<'e>(
@@ -108,6 +108,10 @@ pub async fn orders<'e>(
                 "deliveryAddress": o.get::<Option<String>, _>("delivery_address"),
                 "paymentProof": o.get::<Option<String>, _>("payment_proof"),
                 "paymentSubmittedAt": o.get::<Option<i64>, _>("payment_submitted_at"),
+                "pointsUsed": o.get::<i64, _>("points_used"),
+                "pointsDiscount": o.get::<i32, _>("points_discount"),
+                "pointsEarned": o.get::<i64, _>("points_earned"),
+                "payable": o.get::<i32, _>("total") - o.get::<i32, _>("points_discount"),
                 "note": o.get::<String, _>("note"),
                 "subtotal": o.get::<i32, _>("subtotal"),
                 "total": o.get::<i32, _>("total"),

@@ -960,6 +960,18 @@ async fn update_order(
         return Err(ApiError::invalid("Unknown payment status"));
     }
     let mut tx = state.store.tx().await?;
+    // Read the current row under the transaction so loyalty transitions are
+    // applied exactly once, with ownership enforced.
+    let before = sqlx::query(&format!(
+        "SELECT o.status, o.customer_id, o.total, o.points_used, o.points_discount, o.points_earned, o.points_refunded
+         FROM orders o WHERE o.id = $1 AND {}",
+        scope("o.shop_id", 2)
+    ))
+    .bind(&id)
+    .bind(user.0)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(|| ApiError::not_found("Order not found"))?;
     let n = sqlx::query(&format!(
         "UPDATE orders SET status = COALESCE($1, status), payment_status = COALESCE($2, payment_status),
            updated_at = EXTRACT(EPOCH FROM now())::BIGINT
@@ -975,6 +987,50 @@ async fn update_order(
     .rows_affected();
     if n == 0 {
         return Err(ApiError::not_found("Order not found"));
+    }
+
+    // Loyalty transitions.
+    let new_status = input.status.as_deref().unwrap_or("unchanged");
+    let customer_id: Option<i64> = before.get("customer_id");
+    let points_earned: i64 = before.get("points_earned");
+    let points_used: i64 = before.get("points_used");
+    if new_status == "completed"
+        && points_earned == 0
+        && let Some(cid) = customer_id
+    {
+        let payable: i32 = before.get("total");
+        let discount: i32 = before.get("points_discount");
+        let earned = super::loyalty::earned_for(i64::from(payable - discount));
+        if earned > 0 {
+            sqlx::query("UPDATE orders SET points_earned = $2 WHERE id = $1")
+                .bind(&id)
+                .bind(earned)
+                .execute(&mut *tx)
+                .await?;
+            super::loyalty::adjust(&mut tx, cid, earned, "earned", Some(&id)).await?;
+        }
+    }
+    if new_status == "cancelled" {
+        if points_earned > 0
+            && let Some(cid) = customer_id
+        {
+            sqlx::query("UPDATE orders SET points_earned = 0 WHERE id = $1")
+                .bind(&id)
+                .execute(&mut *tx)
+                .await?;
+            super::loyalty::adjust(&mut tx, cid, -points_earned, "reversed", Some(&id)).await?;
+        }
+        let refunded: bool = before.get("points_refunded");
+        if points_used > 0
+            && !refunded
+            && let Some(cid) = customer_id
+        {
+            sqlx::query("UPDATE orders SET points_refunded = true WHERE id = $1")
+                .bind(&id)
+                .execute(&mut *tx)
+                .await?;
+            super::loyalty::adjust(&mut tx, cid, points_used, "reversed", Some(&id)).await?;
+        }
     }
     let rows = sqlx::query(&format!("{ORDER_SELECT} WHERE o.id = $1"))
         .bind(&id)

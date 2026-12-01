@@ -13,6 +13,7 @@ const ALLOWED: Record<string, string[]> = {
   products: ["GET"],
   orders: ["GET", "POST"],
   cart: ["GET", "PUT", "DELETE"],
+  loyalty: ["GET"],
   receipts: ["POST"],
 };
 

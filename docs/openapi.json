@@ -3,7 +3,7 @@
   "info": {
     "title": "orderlah.my API",
     "version": "1.0.0",
-    "description": "All endpoints live under the `/v1` prefix and keep that version in the URL. `/v1/*` is the public customer API. `/v1/shop/*` is the seller API and needs a bearer token from the Reka Bytes sign-in (`POST /v1/shop/auth/callback`). Prices are integers in sen (RM 1.00 = 100). Errors always come back as `{ \"error\": { \"message\": \"...\" } }`. The customer and shop Next apps proxy these routes same-origin as `/api/v1/*` and `/api/v1/shop/*`; the browser never calls the backend directly. Sellers sign in and register only with a Reka Bytes account (OIDC authorization code + PKCE); there is no password sign-in. Checkout is delivery-first (pickup and dine-in remain); when a shop publishes a payment QR the customer scans it, uploads the receipt via /v1/receipts and attaches it to the order. New orders are delivery-only with QR payment: the customer scans the shop's QR, uploads the receipt, and gets a per-shop sequential code like RE0001. The cart is server-side (GET/PUT/DELETE /v1/cart, keyed by the customer session) and order status streams over SSE instead of polling."
+    "description": "All endpoints live under the `/v1` prefix and keep that version in the URL. `/v1/*` is the public customer API. `/v1/shop/*` is the seller API and needs a bearer token from the Reka Bytes sign-in (`POST /v1/shop/auth/callback`). Prices are integers in sen (RM 1.00 = 100). Errors always come back as `{ \"error\": { \"message\": \"...\" } }`. The customer and shop Next apps proxy these routes same-origin as `/api/v1/*` and `/api/v1/shop/*`; the browser never calls the backend directly. Sellers sign in and register only with a Reka Bytes account (OIDC authorization code + PKCE); there is no password sign-in. Checkout is delivery-first (pickup and dine-in remain); when a shop publishes a payment QR the customer scans it, uploads the receipt via /v1/receipts and attaches it to the order. New orders are delivery-only with QR payment: the customer scans the shop's QR, uploads the receipt, and gets a per-shop sequential code like RE0001. The cart is server-side (GET/PUT/DELETE /v1/cart, keyed by the customer session) and order status streams over SSE instead of polling. Loyalty: every completed order credits 2 points per RM 1 paid to the customer's cross-shop wallet; redemptions (blocks of 100 points) reduce the payable amount the shop's QR asks for."
   },
   "servers": [
     {
@@ -24,6 +24,10 @@
     {
       "name": "orders",
       "description": "Public order lookup and placement (customer app)"
+    },
+    {
+      "name": "loyalty",
+      "description": "Platform-wide 2% cashback: 2 points per RM 1 paid, 100 points = RM 1, earned on completion, redeemable at checkout in RM blocks."
     },
     {
       "name": "auth",
@@ -470,7 +474,7 @@
           "orders"
         ],
         "summary": "Place an order",
-        "description": "Totals are computed server-side. Requires a customer session (bearer from /v1/auth/callback) once REKA_WEB_* is configured; delivery with a payment QR and an attached receipt only. Returns the order with its sequential code.",
+        "description": "Totals are computed server-side. Requires a customer session (bearer from /v1/auth/callback) once REKA_WEB_* is configured; delivery with a payment QR and an attached receipt only. Returns the order with its sequential code. Optional pointsToUse redeems loyalty points; the payable amount (and QR) reflects the discount.",
         "operationId": "createOrder",
         "requestBody": {
           "required": true,
@@ -1784,6 +1788,49 @@
           }
         }
       }
+    },
+    "/v1/loyalty": {
+      "get": {
+        "tags": [
+          "loyalty"
+        ],
+        "summary": "Loyalty balance and history",
+        "description": "For the signed-in customer: current balance (2 points per RM 1 paid, 100 points = RM 1) and the most recent ledger entries with the order code each one came from.",
+        "operationId": "myLoyalty",
+        "security": [
+          {
+            "CustomerToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Balance + history.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Loyalty"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -2238,6 +2285,23 @@
               "null"
             ],
             "format": "int64"
+          },
+          "pointsUsed": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "pointsDiscount": {
+            "type": "integer",
+            "description": "Sen taken off by redemption (shop-funded: the QR asks for the payable)."
+          },
+          "pointsEarned": {
+            "type": "integer",
+            "format": "int64",
+            "description": "2 per RM 1 of the payable; set when the order completes, reversed if it is later cancelled."
+          },
+          "payable": {
+            "type": "integer",
+            "description": "Sen the customer actually pays: total minus pointsDiscount."
           }
         },
         "required": [
@@ -2254,7 +2318,11 @@
           "paymentStatus",
           "createdAt",
           "updatedAt",
-          "items"
+          "items",
+          "pointsUsed",
+          "pointsDiscount",
+          "pointsEarned",
+          "payable"
         ]
       },
       "OrderInput": {
@@ -2335,6 +2403,11 @@
               "null"
             ],
             "description": "Required: an /uploads/... path from POST /v1/receipts."
+          },
+          "pointsToUse": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Loyalty points to redeem; whole-RM blocks of 100 only, up to the order total, and never more than the balance. Discount equals the points (1 point = 1 sen)."
           }
         },
         "required": [
@@ -2735,6 +2808,50 @@
           "shopId",
           "items"
         ]
+      },
+      "Loyalty": {
+        "type": "object",
+        "properties": {
+          "balance": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "valueSen": {
+            "type": "integer",
+            "format": "int64",
+            "description": "1 point = 1 sen."
+          },
+          "history": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "delta": {
+                  "type": "integer",
+                  "format": "int64"
+                },
+                "reason": {
+                  "type": "string",
+                  "enum": [
+                    "earned",
+                    "redeemed",
+                    "reversed"
+                  ]
+                },
+                "orderCode": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "createdAt": {
+                  "type": "integer",
+                  "format": "int64"
+                }
+              }
+            }
+          }
+        }
       }
     }
   }

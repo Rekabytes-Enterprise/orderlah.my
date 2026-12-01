@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { Check, ChefHat, CircleCheckBig, Clock, MapPin, PartyPopper, Receipt, XCircle } from "lucide-react";
+import { Check, ChefHat, CircleCheckBig, Clock, Gift, MapPin, PartyPopper, Receipt, XCircle } from "lucide-react";
 import { api } from "../lib/api";
 import { clock, rm } from "../lib/format";
 import { STEPS, statusInfo } from "../lib/status";
@@ -110,6 +110,12 @@ export function OrderTracker({ initial, placed }: { initial: Order; placed: bool
           </ul>
           {order.note && <p className="mt-4 rounded-2xl bg-canvas px-4 py-3 text-sm text-stone-600">“{order.note}”</p>}
           <div className="mt-4 space-y-1.5 border-t border-dashed border-line pt-4 text-sm">
+            {order.pointsDiscount > 0 && (
+              <>
+                <div className="flex justify-between"><span className="text-emerald-700">Loyalty redeemed</span><span className="font-semibold text-emerald-700">−{rm(order.pointsDiscount)}</span></div>
+                <div className="flex justify-between"><span className="text-mute">Payable</span><span className="font-semibold">{rm(order.payable)}</span></div>
+              </>
+            )}
             <div className="flex justify-between"><span className="text-mute">Payment</span><span className="font-semibold">
               {order.paymentStatus === "paid"
                 ? "Paid ✓"
@@ -120,6 +126,11 @@ export function OrderTracker({ initial, placed }: { initial: Order; placed: bool
             <div className="flex justify-between text-base font-extrabold"><span>Total</span><span>{rm(order.total)}</span></div>
           </div>
         </section>
+        {order.status === "completed" && order.pointsEarned > 0 && (
+          <p className="mt-4 flex items-center justify-center gap-2 rounded-2xl bg-emerald-50 px-4 py-3 text-sm font-bold text-emerald-800 animate-pop">
+            <Gift size={16} /> You earned {order.pointsEarned} loyalty points (RM {(order.pointsEarned / 100).toFixed(2)})
+          </p>
+        )}
         <p className="mt-4 text-center text-xs text-mute">Placed at {clock(order.createdAt)} by {order.customerName}</p>
         {error && <p className="mt-2 text-center text-xs text-rose-600">{error}</p>}
       </main>
