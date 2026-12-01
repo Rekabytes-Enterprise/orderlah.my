@@ -22,7 +22,7 @@ export function OrderTracker({ initial, placed }: { initial: Order; placed: bool
     let timer: ReturnType<typeof setTimeout>;
     async function poll() {
       try {
-        const next = await api<Order>(`/v1/orders/${encodeURIComponent(initial.id)}`);
+        const next = await api<Order>(`/v1/orders/${encodeURIComponent(initial.code)}`);
         if (stop) return;
         setOrder(next);
         setError("");
@@ -48,7 +48,7 @@ export function OrderTracker({ initial, placed }: { initial: Order; placed: bool
 
   return (
     <>
-      <PageHeader title={`Order ${order.id}`} subtitle={order.shopName} back="/orders" />
+      <PageHeader title={`Order ${order.code}`} subtitle={order.shopName} back="/orders" />
       <main className="mx-auto max-w-2xl px-4 pt-4 pb-16">
         {placed && order.status === "pending" && (
           <div className="mb-4 flex items-center gap-3 rounded-2xl bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-800 animate-pop">
@@ -74,7 +74,7 @@ export function OrderTracker({ initial, placed }: { initial: Order; placed: bool
           )}
           <div className="mt-5 rounded-2xl bg-white/15 p-4 backdrop-blur">
             <p className="text-xs font-semibold tracking-wider text-white/75 uppercase">Order code</p>
-            <p className="font-mono text-3xl font-extrabold tracking-[0.15em]">{order.id.replace("CF-", "")}</p>
+            <p className="font-mono text-3xl font-extrabold tracking-[0.15em]">{order.code}</p>
           </div>
         </section>
 

@@ -136,7 +136,7 @@ export function OrdersBoard({ initialShops, initialOrders }: { initialShops: Sho
               <article key={o.id} className={`card flex flex-col overflow-hidden ${fresh.has(o.id) ? "animate-flash ring-2 ring-brand-500" : ""}`}>
                 <header className="flex items-start justify-between gap-3 border-b border-line px-5 py-4">
                   <div>
-                    <p className="font-mono text-lg font-extrabold">{o.id}</p>
+                    <p className="font-mono text-lg font-extrabold">{o.code}</p>
                     <p className="mt-0.5 text-xs text-mute">{o.shopName} · {clock(o.createdAt)} · {timeAgo(o.createdAt)}</p>
                   </div>
                   <StatusPill status={o.status} />
@@ -209,7 +209,7 @@ export function OrdersBoard({ initialShops, initialOrders }: { initialShops: Sho
       )}
       {cancelling && (
         <Confirm
-          title={`Cancel ${cancelling.id}?`}
+          title={`Cancel ${cancelling.code}?`}
           body={`${cancelling.customerName} will see that the order was cancelled. This cannot be undone.`}
           confirm="Cancel order"
           busy={busy === cancelling.id}

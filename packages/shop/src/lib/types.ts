@@ -39,6 +39,7 @@ export type OrderStatus = "pending" | "preparing" | "ready" | "completed" | "can
 
 export type Order = {
   id: string;
+  code: string;
   shopId: number;
   shopName: string;
   shopSlug: string;

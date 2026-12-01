@@ -27,6 +27,9 @@ pub struct Config {
     /// None turns the shop API off.
     pub shop: Option<Shop>,
     pub reka: Option<Reka>,
+    /// Reka Bytes client for customer sign-in on orderlah.my. None keeps
+    /// checkout open to anonymous device orders (development fallback).
+    pub reka_web: Option<Reka>,
     /// None keeps uploads on UPLOAD_DIR, served at /uploads.
     pub r2: Option<crate::storage::R2>,
 }
@@ -70,61 +73,24 @@ impl Config {
             }
             Some(Shop { token_secret })
         };
-        let reka = {
-            let issuer = var("REKA_AUTH_ISSUER");
-            let client_id = var("REKA_AUTH_CLIENT_ID");
-            let client_secret = var("REKA_AUTH_CLIENT_SECRET");
-            let console = var("SHOP_CONSOLE_URL");
-            if issuer.is_empty() && client_id.is_empty() && client_secret.is_empty() {
-                None
-            } else {
-                if issuer.is_empty()
-                    || client_id.is_empty()
-                    || client_secret.len() < 32
-                    || console.is_empty()
-                {
-                    return Err(
-                        "Reka sign-in needs REKA_AUTH_ISSUER, REKA_AUTH_CLIENT_ID, a REKA_AUTH_CLIENT_SECRET of 32+ and SHOP_CONSOLE_URL"
-                            .into(),
-                );
-                }
-                let issuer_url =
-                    reqwest::Url::parse(&issuer).map_err(|_| "Invalid REKA_AUTH_ISSUER")?;
-                let console_url =
-                    reqwest::Url::parse(&console).map_err(|_| "Invalid SHOP_CONSOLE_URL")?;
-                for url in [&issuer_url, &console_url] {
-                    let local_http = !production
-                        && url.scheme() == "http"
-                        && matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"));
-                    if url.scheme() != "https" && !local_http {
-                        return Err(
-                            "Reka sign-in requires HTTPS except for local development".into()
-                        );
-                    }
-                    if url.host_str().is_none()
-                        || url.query().is_some()
-                        || url.fragment().is_some()
-                        || !url.username().is_empty()
-                        || url.password().is_some()
-                    {
-                        return Err("Invalid Reka sign-in URL".into());
-                    }
-                }
-                Some(Reka {
-                    issuer: IssuerUrl::new(issuer).map_err(|_| "Invalid REKA_AUTH_ISSUER")?,
-                    client_id: ClientId::new(client_id),
-                    client_secret: ClientSecret::new(client_secret),
-                    redirect: RedirectUrl::new(
-                        console_url
-                            .join("/auth/callback")
-                            .map_err(|_| "Invalid SHOP_CONSOLE_URL")?
-                            .into(),
-                    )
-                    .map_err(|_| "Invalid Reka callback URL")?,
-                    secure: console_url.scheme() == "https",
-                })
-            }
-        };
+        let reka = reka_from_env(
+            var,
+            production,
+            "REKA_AUTH_ISSUER",
+            "REKA_AUTH_CLIENT_ID",
+            "REKA_AUTH_CLIENT_SECRET",
+            "SHOP_CONSOLE_URL",
+            "seller",
+        )?;
+        let reka_web = reka_from_env(
+            var,
+            production,
+            "REKA_WEB_ISSUER",
+            "REKA_WEB_CLIENT_ID",
+            "REKA_WEB_CLIENT_SECRET",
+            "REKA_WEB_URL",
+            "customer",
+        )?;
         let r2 = crate::storage::R2::from_env(var, production)?;
         Ok(Self {
             bind,
@@ -133,7 +99,70 @@ impl Config {
             timezone,
             shop,
             reka,
+            reka_web,
             r2,
         })
     }
+}
+
+/// Shared parser for the two Reka Bytes OIDC clients (seller console and
+/// customer web). All three values empty turns one off; a partial set fails.
+fn reka_from_env(
+    var: impl Fn(&str) -> String,
+    production: bool,
+    issuer_key: &str,
+    id_key: &str,
+    secret_key: &str,
+    url_key: &str,
+    who: &str,
+) -> Result<Option<Reka>, String> {
+    let issuer = var(issuer_key);
+    let client_id = var(id_key);
+    let client_secret = var(secret_key);
+    let public_url = var(url_key);
+    if issuer.is_empty() && client_id.is_empty() && client_secret.is_empty() {
+        return Ok(None);
+    }
+    if issuer.is_empty()
+        || client_id.is_empty()
+        || client_secret.len() < 32
+        || public_url.is_empty()
+    {
+        return Err(format!(
+            "Reka {who} sign-in needs {issuer_key}, {id_key}, a {secret_key} of 32+ and {url_key}"
+        ));
+    }
+    let issuer_url = reqwest::Url::parse(&issuer).map_err(|_| format!("Invalid {issuer_key}"))?;
+    let site_url = reqwest::Url::parse(&public_url).map_err(|_| format!("Invalid {url_key}"))?;
+    for url in [&issuer_url, &site_url] {
+        let local_http = !production
+            && url.scheme() == "http"
+            && matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"));
+        if url.scheme() != "https" && !local_http {
+            return Err(format!(
+                "Reka {who} sign-in requires HTTPS except for local development"
+            ));
+        }
+        if url.host_str().is_none()
+            || url.query().is_some()
+            || url.fragment().is_some()
+            || !url.username().is_empty()
+            || url.password().is_some()
+        {
+            return Err(format!("Invalid Reka {who} sign-in URL"));
+        }
+    }
+    Ok(Some(Reka {
+        issuer: IssuerUrl::new(issuer).map_err(|_| format!("Invalid {issuer_key}"))?,
+        client_id: ClientId::new(client_id),
+        client_secret: ClientSecret::new(client_secret),
+        redirect: RedirectUrl::new(
+            site_url
+                .join("/auth/callback")
+                .map_err(|_| format!("Invalid {url_key}"))?
+                .into(),
+        )
+        .map_err(|_| format!("Invalid Reka {who} callback URL"))?,
+        secure: site_url.scheme() == "https",
+    }))
 }

@@ -23,7 +23,7 @@ use crate::{
 
 const FLOW_SECONDS: i64 = 600;
 
-type Client = CoreClient<
+pub(crate) type Client = CoreClient<
     EndpointSet,
     EndpointNotSet,
     EndpointNotSet,
@@ -39,7 +39,7 @@ pub fn router() -> Router<AppState> {
         .route("/auth/callback", post(callback))
 }
 
-fn auth_failure() -> ApiError {
+pub(crate) fn auth_failure() -> ApiError {
     ApiError::invalid("Reka Bytes sign-in failed. Start again and try once more.")
 }
 
@@ -48,7 +48,7 @@ async fn enabled(State(state): State<AppState>) -> Json<Value> {
 }
 
 /// Discovery is pinned to the configured issuer origin, like Rooxcode.
-async fn oidc_client(reka: &Reka) -> Result<(Client, reqwest::Client), ApiError> {
+pub(crate) async fn oidc_client(reka: &Reka) -> Result<(Client, reqwest::Client), ApiError> {
     let http = reqwest::Client::builder()
         .timeout(Duration::from_secs(8))
         .redirect(reqwest::redirect::Policy::none())
@@ -122,11 +122,11 @@ struct CallbackInput {
     state: String,
 }
 
-struct Identity {
-    issuer: String,
-    subject: String,
-    email: Option<String>,
-    name: Option<String>,
+pub(crate) struct Identity {
+    pub(crate) issuer: String,
+    pub(crate) subject: String,
+    pub(crate) email: Option<String>,
+    pub(crate) name: Option<String>,
 }
 
 async fn callback(
@@ -253,7 +253,7 @@ async fn callback(
     ))
 }
 
-async fn exchange_profile(
+pub(crate) async fn exchange_profile(
     reka: &Reka,
     client: Client,
     http: &reqwest::Client,

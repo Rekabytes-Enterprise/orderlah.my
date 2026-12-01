@@ -66,6 +66,46 @@ pub fn issue(secret: &str, now: i64, seller_id: i64) -> String {
 
 /// Returns the seller id embedded in a valid token.
 pub fn verify(token: &str, secret: &str, now: i64) -> Option<i64> {
+    verify_claims(token, secret, now, "shop", "orderlah-shop")
+}
+
+/// Customer tokens: same shape as shop tokens but a different audience and
+/// subject, so a seller session can never authorize a web order.
+pub fn issue_customer(secret: &str, now: i64, customer_id: i64) -> String {
+    let header = URL_SAFE_NO_PAD.encode(
+        serde_json::to_vec(&Header {
+            alg: "HS256".into(),
+            typ: "JWT".into(),
+        })
+        .expect("serializable"),
+    );
+    let claims = URL_SAFE_NO_PAD.encode(
+        serde_json::to_vec(&Claims {
+            sub: "customer".into(),
+            iss: "orderlah".into(),
+            aud: "orderlah-web".into(),
+            jti: uuid::Uuid::new_v4().to_string(),
+            sid: customer_id,
+            iat: now,
+            exp: now + SESSION_SECONDS,
+        })
+        .expect("serializable"),
+    );
+    let data = format!("{header}.{claims}");
+    let mut mac = Signature::new_from_slice(secret.as_bytes()).expect("any key size");
+    mac.update(data.as_bytes());
+    format!(
+        "{data}.{}",
+        URL_SAFE_NO_PAD.encode(mac.finalize().into_bytes())
+    )
+}
+
+/// Returns the customer id embedded in a valid customer token.
+pub fn verify_customer(token: &str, secret: &str, now: i64) -> Option<i64> {
+    verify_claims(token, secret, now, "customer", "orderlah-web")
+}
+
+fn verify_claims(token: &str, secret: &str, now: i64, sub: &str, aud: &str) -> Option<i64> {
     if token.len() > 2048 || secret.is_empty() {
         return None;
     }
@@ -94,9 +134,9 @@ pub fn verify(token: &str, secret: &str, now: i64) -> Option<i64> {
     };
     let ok = header.alg == "HS256"
         && header.typ == "JWT"
-        && claims.sub == "shop"
+        && claims.sub == sub
         && claims.iss == "orderlah"
-        && claims.aud == "orderlah-shop"
+        && claims.aud == aud
         && uuid::Uuid::parse_str(&claims.jti).is_ok()
         && claims.sid >= 0
         && claims.iat > 0

@@ -17,7 +17,7 @@ function active(pathname: string, href: string) {
 }
 
 /** Bottom tabs on phones, a slim top bar on wider screens. */
-export function Nav() {
+export function Nav({ signedIn = false }: { signedIn?: boolean }) {
   const pathname = usePathname();
   const { count } = useCart();
   const hidden = pathname.startsWith("/shop/") || pathname === "/checkout" || pathname === "/cart" || /^\/orders\/.+/.test(pathname);
@@ -26,7 +26,10 @@ export function Nav() {
       <header className="sticky top-0 z-30 hidden border-b border-line bg-white/85 backdrop-blur-xl md:block">
         <div className="mx-auto flex h-16 max-w-6xl items-center gap-8 px-6">
           <Link href="/"><Logo /></Link>
-          <nav className="flex gap-1">
+          <nav className="ml-auto flex items-center gap-1">
+            {signedIn && (
+              <a href="/auth/signout" className="mr-2 text-sm font-semibold text-mute hover:text-ink">Sign out</a>
+            )}
             {TABS.slice(0, 3).map(({ href, label }) => (
               <Link key={href} href={href} className={`rounded-full px-4 py-2 text-sm font-semibold transition ${active(pathname, href) ? "bg-ink text-white" : "text-mute hover:bg-stone-100 hover:text-ink"}`}>
                 {label}

@@ -49,7 +49,7 @@ function OrderGroup({ title, orders }: { title: string; orders: Order[] }) {
                 <span className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-bold ${statusInfo(o).tone}`}>{statusInfo(o).label}</span>
               </div>
               <p className="mt-0.5 truncate text-sm text-mute">{o.items.map((i) => `${i.qty}x ${i.name}`).join(", ")}</p>
-              <p className="mt-1 text-sm"><span className="font-bold">{rm(o.total)}</span> <span className="text-mute">· {timeAgo(o.createdAt)} · {o.id}</span></p>
+              <p className="mt-1 text-sm"><span className="font-bold">{rm(o.total)}</span> <span className="text-mute">· {timeAgo(o.createdAt)} · {o.code}</span></p>
             </div>
           </Link>
         ))}

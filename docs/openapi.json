@@ -3,7 +3,7 @@
   "info": {
     "title": "orderlah.my API",
     "version": "1.0.0",
-    "description": "All endpoints live under the `/v1` prefix and keep that version in the URL. `/v1/*` is the public customer API. `/v1/shop/*` is the seller API and needs a bearer token from the Reka Bytes sign-in (`POST /v1/shop/auth/callback`). Prices are integers in sen (RM 1.00 = 100). Errors always come back as `{ \"error\": { \"message\": \"...\" } }`. The customer and shop Next apps proxy these routes same-origin as `/api/v1/*` and `/api/v1/shop/*`; the browser never calls the backend directly. Sellers sign in and register only with a Reka Bytes account (OIDC authorization code + PKCE); there is no password sign-in. Checkout is delivery-first (pickup and dine-in remain); when a shop publishes a payment QR the customer scans it, uploads the receipt via /v1/receipts and attaches it to the order."
+    "description": "All endpoints live under the `/v1` prefix and keep that version in the URL. `/v1/*` is the public customer API. `/v1/shop/*` is the seller API and needs a bearer token from the Reka Bytes sign-in (`POST /v1/shop/auth/callback`). Prices are integers in sen (RM 1.00 = 100). Errors always come back as `{ \"error\": { \"message\": \"...\" } }`. The customer and shop Next apps proxy these routes same-origin as `/api/v1/*` and `/api/v1/shop/*`; the browser never calls the backend directly. Sellers sign in and register only with a Reka Bytes account (OIDC authorization code + PKCE); there is no password sign-in. Checkout is delivery-first (pickup and dine-in remain); when a shop publishes a payment QR the customer scans it, uploads the receipt via /v1/receipts and attaches it to the order. New orders are delivery-only with QR payment: the customer scans the shop's QR, uploads the receipt, and gets a per-shop sequential code like RE0001."
   },
   "servers": [
     {
@@ -20,6 +20,10 @@
     {
       "name": "orders",
       "description": "Public order lookup and placement (customer app)"
+    },
+    {
+      "name": "auth",
+      "description": "Customer Reka Bytes sign-in for orderlah.my (OIDC, same pattern as the seller console)."
     },
     {
       "name": "shop",
@@ -95,6 +99,154 @@
               "text/html": {
                 "schema": {
                   "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/auth": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Is customer Reka Bytes sign-in enabled?",
+        "operationId": "webAuthConfig",
+        "responses": {
+          "200": {
+            "description": "Capability.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "reka": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "reka"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/auth/start": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Begin customer Reka Bytes OIDC sign-in",
+        "description": "Server side of orderlah.my's /auth/start route. Same PKCE + nonce + one-shot state flow as the seller console, with the REKA_WEB_* client. Returns the authorize URL.",
+        "operationId": "webAuthStart",
+        "responses": {
+          "200": {
+            "description": "Authorize URL.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "url": {
+                      "type": "string",
+                      "format": "uri"
+                    }
+                  },
+                  "required": [
+                    "url"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Customer sign-in is not configured.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/auth/callback": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Finish customer Reka Bytes sign-in",
+        "description": "Verifies code+state+nonce like the seller flow, upserts the customers row by (issuer, subject) and returns a customer session token (audience orderlah-web) that the Next app stores in the httpOnly orderlah_customer cookie. Placing an order sends that cookie as a bearer.",
+        "operationId": "webAuthCallback",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AuthCallbackInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Session issued.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "token": {
+                      "type": "string"
+                    },
+                    "customer": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "integer",
+                          "format": "int64"
+                        },
+                        "email": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "name": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "id"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "token",
+                    "customer"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "404": {
+            "description": "Customer sign-in is not configured.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
                 }
               }
             }
@@ -309,7 +461,7 @@
           "orders"
         ],
         "summary": "Place an order",
-        "description": "Totals are computed server-side from current prices. Payment is at the counter. The shop must be open and every product must belong to it and be available.",
+        "description": "Totals are computed server-side. Requires a customer session (bearer from /v1/auth/callback) once REKA_WEB_* is configured; delivery with a payment QR and an attached receipt only. Returns the order with its sequential code.",
         "operationId": "createOrder",
         "requestBody": {
           "required": true,
@@ -350,6 +502,16 @@
           },
           "503": {
             "$ref": "#/components/responses/Storage"
+          },
+          "401": {
+            "description": "Customer sign-in required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         }
       }
@@ -1788,6 +1950,11 @@
             "example": "CF-K3M8PA",
             "description": "CF- plus 6 characters from an ambiguity-free alphabet."
           },
+          "code": {
+            "type": "string",
+            "example": "RE0001",
+            "description": "Per-shop sequential code: prefix from the slug (rekabytes -> RE, kiutt-cafe -> KC), zero-padded counter. Lookups accept id or code."
+          },
           "shopId": {
             "type": "integer",
             "format": "int64"
@@ -1901,6 +2068,7 @@
         },
         "required": [
           "id",
+          "code",
           "shopId",
           "shopName",
           "shopSlug",
@@ -1935,10 +2103,9 @@
           "type": {
             "type": "string",
             "enum": [
-              "delivery",
-              "pickup",
-              "dine_in"
-            ]
+              "delivery"
+            ],
+            "description": "Delivery only for now; pickup and dine_in are rejected."
           },
           "tableNo": {
             "type": [
@@ -1986,14 +2153,14 @@
               "null"
             ],
             "maxLength": 200,
-            "description": "Required when type is delivery."
+            "description": "Required."
           },
           "paymentProof": {
             "type": [
               "string",
               "null"
             ],
-            "description": "An /uploads/... path from POST /v1/receipts."
+            "description": "Required: an /uploads/... path from POST /v1/receipts."
           }
         },
         "required": [
@@ -2001,6 +2168,8 @@
           "customerName",
           "customerPhone",
           "type",
+          "deliveryAddress",
+          "paymentProof",
           "items"
         ]
       },

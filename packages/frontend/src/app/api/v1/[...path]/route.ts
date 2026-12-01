@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { backendOrigin } from "../../../../lib/server";
+import { webAuthConfig } from "../../../../lib/auth.server";
+import { cookies } from "next/headers";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -35,6 +37,12 @@ async function handle(request: NextRequest, context: { params: Promise<{ path: s
     }
   }
   try {
+    const auth: Record<string, string> = {};
+    if (request.method === "POST" && first === "orders") {
+      const config = webAuthConfig();
+      const token = config.tokenSecret ? (await cookies()).get(config.cookieName)?.value ?? "" : "";
+      if (token) auth["Authorization"] = `Bearer ${token}`;
+    }
     const upstream = await fetch(
       `${backendOrigin()}/v1/${path.map(encodeURIComponent).join("/")}${request.nextUrl.search}`,
       {
@@ -42,7 +50,7 @@ async function handle(request: NextRequest, context: { params: Promise<{ path: s
         cache: "no-store",
         redirect: "error",
         signal: AbortSignal.timeout(upload ? 30000 : 15000),
-        headers,
+        headers: { ...headers, ...auth },
         body,
       },
     );

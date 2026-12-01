@@ -36,6 +36,12 @@ impl ApiError {
             "Your session has expired. Please sign in again.",
         )
     }
+    pub fn unauthorized_customer() -> Self {
+        Self::new(
+            StatusCode::UNAUTHORIZED,
+            "Please sign in with Reka Bytes to place orders.",
+        )
+    }
     pub fn storage() -> Self {
         Self::new(
             StatusCode::SERVICE_UNAVAILABLE,

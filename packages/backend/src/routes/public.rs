@@ -11,9 +11,10 @@ use sqlx::Row;
 use std::collections::HashMap;
 
 use crate::{
-    AppState,
+    AppState, auth,
     error::{ApiError, ApiResult},
     models::{self, ORDER_SELECT, PRODUCT_SELECT, SHOP_COLUMNS},
+    now,
 };
 
 const MAX_RECEIPT_BYTES: usize = 5 * 1024 * 1024;
@@ -128,6 +129,7 @@ struct OrderInput {
     #[serde(rename = "type")]
     order_type: String,
     #[serde(default)]
+    #[allow(dead_code)] // accepted for compatibility; delivery ignores it
     table_no: Option<String>,
     #[serde(default)]
     delivery_address: Option<String>,
@@ -156,39 +158,75 @@ fn new_order_id() -> String {
     format!("CF-{code}")
 }
 
+/// Prefix for a shop's order codes: first letter of the first two slug words,
+/// or the first two letters when there is only one. rekabytes -> RE,
+/// kiutt-cafe -> KC.
+fn code_prefix(slug: &str) -> String {
+    let words: Vec<String> = slug
+        .to_lowercase()
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .map(|w| w.to_owned())
+        .collect();
+    let letters: String = match words.as_slice() {
+        [] => "OR".into(),
+        [one] => one.chars().take(2).collect(),
+        [first, second, ..] => {
+            format!(
+                "{}{}",
+                first.chars().next().unwrap_or('o'),
+                second.chars().next().unwrap_or('x')
+            )
+        }
+    };
+    letters.chars().take(2).collect::<String>().to_uppercase()
+}
+
 async fn create_order(
     State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
     Json(input): Json<OrderInput>,
 ) -> ApiResult<(StatusCode, Json<Value>)> {
+    // Customers sign in with Reka Bytes once configured; anonymous orders
+    // remain only as a development fallback.
+    let customer_id = if state.config.reka_web.is_some() {
+        let secret = state
+            .config
+            .shop
+            .as_ref()
+            .ok_or(ApiError::not_found("Not found"))?
+            .token_secret
+            .clone();
+        let token = headers
+            .get(axum::http::header::AUTHORIZATION)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.strip_prefix("Bearer "))
+            .unwrap_or("");
+        Some(
+            auth::verify_customer(token, &secret, now())
+                .ok_or_else(ApiError::unauthorized_customer)?,
+        )
+    } else {
+        None
+    };
     let name = models::text(&input.customer_name, "Name", 80, true)?;
     let phone = models::text(&input.customer_phone, "Phone number", 20, true)?;
     if phone.chars().filter(char::is_ascii_digit).count() < 7 {
         return Err(ApiError::invalid("Phone number looks too short"));
     }
     let note = models::text(&input.note, "Note", 300, false)?;
-    let table_no = match input.order_type.as_str() {
-        "pickup" | "delivery" => None,
-        "dine_in" => Some(models::text(
-            input.table_no.as_deref().unwrap_or(""),
-            "Table number",
-            10,
-            true,
-        )?),
-        _ => return Err(ApiError::invalid("Choose delivery, pickup or dine-in")),
-    };
-    let delivery_address = match input.order_type.as_str() {
-        "delivery" => Some(models::text(
-            input.delivery_address.as_deref().unwrap_or(""),
-            "Delivery address",
-            200,
-            true,
-        )?),
-        _ => None,
-    };
-    // A receipt is always a file the customer just uploaded through
-    // /v1/receipts; https links are not accepted for payment proofs.
+    if input.order_type != "delivery" {
+        return Err(ApiError::invalid("Delivery is the only option for now"));
+    }
+    let delivery_address = Some(models::text(
+        input.delivery_address.as_deref().unwrap_or(""),
+        "Delivery address",
+        200,
+        true,
+    )?);
+    // QR payment is the flow: the receipt the customer attached at checkout
+    // is mandatory so the seller can confirm against it.
     let payment_proof = match input.payment_proof.as_deref() {
-        None => None,
         Some(v) => {
             let v = v.trim();
             if v.starts_with("/uploads/") && !v.contains("..") {
@@ -199,6 +237,7 @@ async fn create_order(
                 ));
             }
         }
+        None => return Err(ApiError::invalid("Attach your payment receipt to order")),
     };
     if input.items.is_empty() {
         return Err(ApiError::invalid("Your basket is empty"));
@@ -220,14 +259,22 @@ async fn create_order(
     let shop_id = input.shop_id;
     let order_type = input.order_type;
     let mut tx = state.store.tx().await?;
-    let shop = sqlx::query("SELECT name, is_open FROM shops WHERE id = $1 FOR SHARE")
-        .bind(shop_id)
-        .fetch_optional(&mut *tx)
-        .await?
-        .ok_or_else(|| ApiError::not_found("This cafe could not be found"))?;
+    let shop = sqlx::query(
+        "SELECT name, is_open, slug, payment_qr, next_order_no FROM shops WHERE id = $1 FOR UPDATE",
+    )
+    .bind(shop_id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(|| ApiError::not_found("This cafe could not be found"))?;
     if !shop.get::<bool, _>("is_open") {
         return Err(ApiError::conflict(format!(
             "{} is closed right now",
+            shop.get::<String, _>("name")
+        )));
+    }
+    if shop.get::<Option<String>, _>("payment_qr").is_none() {
+        return Err(ApiError::conflict(format!(
+            "{} has not set up a payment QR yet",
             shop.get::<String, _>("name")
         )));
     }
@@ -266,23 +313,55 @@ async fn create_order(
         i32::try_from(subtotal).map_err(|_| ApiError::invalid("Order total is too large"))?;
     let total = subtotal;
     let id = new_order_id();
-    let payment_submitted_at = payment_proof.as_ref().map(|_| crate::now());
+    let payment_submitted_at = crate::now();
+
+    // Per-shop sequential code, RE0001 style. A prefix clash with another
+    // shop (same two letters) just advances the counter.
+    let prefix = code_prefix(&shop.get::<String, _>("slug"));
+    let mut seq: i64 = shop.get::<i64, _>("next_order_no");
+    let mut code = String::new();
+    for _ in 0..64 {
+        let candidate = format!("{prefix}{seq:04}");
+        let taken =
+            sqlx::query_scalar::<_, bool>("SELECT EXISTS(SELECT 1 FROM orders WHERE code = $1)")
+                .bind(&candidate)
+                .fetch_one(&mut *tx)
+                .await?;
+        if !taken {
+            code = candidate;
+            break;
+        }
+        seq += 1;
+    }
+    if code.is_empty() {
+        return Err(ApiError::conflict(
+            "Order codes are exhausted for this shop",
+        ));
+    }
+    sqlx::query("UPDATE shops SET next_order_no = $2 WHERE id = $1")
+        .bind(shop_id)
+        .bind(seq + 1)
+        .execute(&mut *tx)
+        .await?;
+
     sqlx::query(
-        "INSERT INTO orders (id, shop_id, customer_name, customer_phone, order_type, table_no, delivery_address, note, subtotal, total, payment_proof, payment_submitted_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
+        "INSERT INTO orders (id, code, shop_id, customer_name, customer_phone, order_type, table_no, delivery_address, note, subtotal, total, payment_proof, payment_submitted_at, customer_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)",
     )
     .bind(&id)
+    .bind(&code)
     .bind(shop_id)
     .bind(&name)
     .bind(&phone)
     .bind(&order_type)
-    .bind(&table_no)
+    .bind::<Option<String>>(None)
     .bind(&delivery_address)
     .bind(&note)
     .bind(subtotal)
     .bind(total)
     .bind(&payment_proof)
     .bind(payment_submitted_at)
+    .bind(customer_id)
     .execute(&mut *tx)
     .await?;
     for (product_id, qty, item_note) in &items {
@@ -306,7 +385,7 @@ async fn create_order(
         .await?;
     let order = models::orders(tx.as_mut(), &rows).await?.remove(0);
     tx.commit().await?;
-    tracing::info!(order = %order["id"], "order placed");
+    tracing::info!(order = %order["code"], "order placed");
     Ok((StatusCode::CREATED, Json(order)))
 }
 
@@ -331,7 +410,7 @@ async fn list_orders(
         return Ok(Json(json!([])));
     }
     let rows = sqlx::query(&format!(
-        "{ORDER_SELECT} WHERE o.id = ANY($1) ORDER BY o.created_at DESC"
+        "{ORDER_SELECT} WHERE (o.id = ANY($1) OR o.code = ANY($1)) ORDER BY o.created_at DESC"
     ))
     .bind(&ids)
     .fetch_all(state.store.pool())
@@ -345,7 +424,7 @@ async fn order_detail(
     State(state): State<AppState>,
     Path(id): Path<String>,
 ) -> ApiResult<Json<Value>> {
-    let rows = sqlx::query(&format!("{ORDER_SELECT} WHERE o.id = $1"))
+    let rows = sqlx::query(&format!("{ORDER_SELECT} WHERE o.id = $1 OR o.code = $1"))
         .bind(&id)
         .fetch_all(state.store.pool())
         .await?;

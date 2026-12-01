@@ -78,6 +78,7 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/docs", get(|| async { Html(DOCS_HTML) }))
         .nest("/v1", routes::public::router())
+        .nest("/v1/auth", routes::webauth::router())
         .nest("/v1/shop", routes::shop::router(state.clone()))
         .nest_service("/uploads", uploads.with_state(()))
         .fallback(|| async { error::ApiError::not_found("Not found") })
