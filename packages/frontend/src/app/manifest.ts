@@ -2,8 +2,8 @@ import type { MetadataRoute } from "next";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "orderlah.my - Cafe Ordering",
-    short_name: "orderlah.my",
+    name: "Orderlah - cafe ordering & delivery",
+    short_name: "Orderlah",
     description: "Order coffee, pastries and brunch ahead from local cafes.",
     id: "/",
     start_url: "/",

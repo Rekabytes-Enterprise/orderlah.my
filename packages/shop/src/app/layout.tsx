@@ -6,10 +6,10 @@ import { SwRegister } from "../components/SwRegister";
 const jakarta = Plus_Jakarta_Sans({ subsets: ["latin"], variable: "--font-jakarta", display: "swap" });
 
 export const metadata: Metadata = {
-  title: { default: "orderlah.my Shop", template: "%s · orderlah.my Shop" },
-  applicationName: "orderlah.my Shop",
+  title: { default: "Shop Orderlah", template: "%s · Shop Orderlah" },
+  applicationName: "Shop Orderlah",
   robots: { index: false, follow: false },
-  appleWebApp: { capable: true, title: "orderlah.my Shop", statusBarStyle: "default" },
+  appleWebApp: { capable: true, title: "Shop Orderlah", statusBarStyle: "default" },
   icons: { icon: "/icons/icon-192.png", apple: "/icons/apple-touch-icon.png" },
 };
 

@@ -93,13 +93,13 @@ export function InstallBanner() {
       <div className="mx-auto flex max-w-md items-center gap-3 rounded-2xl bg-ink px-4 py-3 text-white shadow-float animate-pop">
         <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-brand-500"><Download size={20} /></span>
         <div className="min-w-0 flex-1">
-          <p className="text-sm font-bold">Install orderlah.my</p>
+          <p className="text-sm font-bold">Install Orderlah</p>
           <p className="truncate text-xs text-white/70">
             {prompt
               ? "Order again in one tap and follow it offline."
               : iosHint
                 ? "iPhone: tap Share, then Add to Home Screen."
-                : "Add it to your home screen."}
+                : "Add Orderlah to your home screen."}
           </p>
         </div>
         {prompt && (

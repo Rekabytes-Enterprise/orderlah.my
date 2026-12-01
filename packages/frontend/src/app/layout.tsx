@@ -9,10 +9,10 @@ import { InstallBanner } from "../components/InstallBanner";
 const jakarta = Plus_Jakarta_Sans({ subsets: ["latin"], variable: "--font-jakarta", display: "swap" });
 
 export const metadata: Metadata = {
-  title: { default: "orderlah.my - order from your favourite cafes", template: "%s · orderlah.my" },
+  title: { default: "Orderlah - order from your favourite cafes", template: "%s · Orderlah" },
   description: "Order coffee, pastries and brunch ahead from local cafes. Skip the queue, pay at the counter.",
-  applicationName: "orderlah.my",
-  appleWebApp: { capable: true, title: "orderlah.my", statusBarStyle: "default" },
+  applicationName: "Orderlah",
+  appleWebApp: { capable: true, title: "Orderlah", statusBarStyle: "default" },
   icons: { icon: "/icons/icon-192.png", apple: "/icons/apple-touch-icon.png" },
 };
 

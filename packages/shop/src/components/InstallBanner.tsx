@@ -93,7 +93,7 @@ export function InstallBanner() {
       <div className="mx-auto flex max-w-md items-center gap-3 rounded-2xl bg-ink px-4 py-3 text-white shadow-float animate-pop">
         <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-brand-500"><Download size={20} /></span>
         <div className="min-w-0 flex-1">
-          <p className="text-sm font-bold">Install the seller console</p>
+          <p className="text-sm font-bold">Install Shop Orderlah</p>
           <p className="truncate text-xs text-white/70">
             {prompt
               ? "Take new orders even on the counter tablet."
