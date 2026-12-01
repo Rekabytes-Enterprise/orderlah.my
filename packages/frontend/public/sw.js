@@ -1,6 +1,6 @@
 // orderlah.my service worker: app shell offline, fast repeat visits, never caches the API.
 // Bump VERSION on every release so clients discard stale cached bundles on activate.
-const VERSION = "orderlah-web-v2";
+const VERSION = "orderlah-web-v3";
 const STATIC = `${VERSION}-static`;
 const PAGES = `${VERSION}-pages`;
 const IMAGES = `${VERSION}-images`;

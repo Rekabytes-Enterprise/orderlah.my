@@ -74,9 +74,19 @@ export const STATUS_STYLE: Record<OrderStatus, { label: string; tone: string }> 
   cancelled: { label: "Cancelled", tone: "bg-rose-100 text-rose-700" },
 };
 
-export function StatusPill({ status }: { status: OrderStatus }) {
+// Delivery orders use courier wording, matching what the customer sees.
+const DELIVERY_LABEL: Record<OrderStatus, string> = {
+  pending: "New",
+  preparing: "Preparing",
+  ready: "Out for delivery",
+  completed: "Delivered",
+  cancelled: "Cancelled",
+};
+
+export function StatusPill({ status, type }: { status: OrderStatus; type?: "pickup" | "dine_in" | "delivery" }) {
   const s = STATUS_STYLE[status];
-  return <span className={`inline-flex rounded-full px-2.5 py-1 text-[11px] font-bold ${s.tone}`}>{s.label}</span>;
+  const label = type === "delivery" ? DELIVERY_LABEL[status] : s.label;
+  return <span className={`inline-flex rounded-full px-2.5 py-1 text-[11px] font-bold ${s.tone}`}>{label}</span>;
 }
 
 export function ErrorNote({ message }: { message: string }) {

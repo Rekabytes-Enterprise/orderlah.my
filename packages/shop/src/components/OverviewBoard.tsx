@@ -7,21 +7,31 @@ import { rm, timeAgo } from "../lib/format";
 import type { Overview } from "../lib/types";
 import { ErrorNote, PageTitle, StatusPill } from "./ui";
 
-/** Server renders the first paint; this keeps the numbers fresh every 20s. */
+/** Server renders the first paint; SSE refreshes it live, with a 60s poll as backup. */
 export function OverviewBoard({ initial }: { initial: Overview }) {
   const [data, setData] = useState(initial);
   const [error, setError] = useState("");
 
   useEffect(() => {
-    const timer = setInterval(() => {
+    const load = () =>
       shopApi<Overview>("/overview")
         .then((next) => {
           setData(next);
           setError("");
         })
         .catch((e) => setError(e instanceof Error ? e.message : "Refresh failed."));
-    }, 20000);
-    return () => clearInterval(timer);
+    const source = new EventSource("/api/v1/shop/orders/events");
+    const onEvent = (event: MessageEvent) => {
+      if (event.data === "1" || event.type === "hello" || event.type === "resync") void load();
+    };
+    source.addEventListener("hello", onEvent);
+    source.addEventListener("changed", onEvent);
+    source.addEventListener("resync", onEvent);
+    const timer = setInterval(load, 60000);
+    return () => {
+      source.close();
+      clearInterval(timer);
+    };
   }, []);
 
   const max = Math.max(1, ...data.week.map((d) => d.revenue), 0);
@@ -108,7 +118,7 @@ export function OverviewBoard({ initial }: { initial: Overview }) {
                 <span className="flex-1 truncate sm:flex-none sm:w-32">{o.customerName}</span>
                 <span className="w-20 text-right font-bold">{rm(o.total)}</span>
                 <span className="hidden w-20 text-right text-mute md:block">{timeAgo(o.createdAt)}</span>
-                <StatusPill status={o.status} />
+                <StatusPill status={o.status} type={o.type} />
               </div>
             ))}
           </div>

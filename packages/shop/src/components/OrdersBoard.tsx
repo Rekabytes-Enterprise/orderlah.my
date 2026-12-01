@@ -142,7 +142,7 @@ export function OrdersBoard({ initialShops, initialOrders }: { initialShops: Sho
           {orders.map((o) => {
             const rawNext = NEXT[o.status];
             const next = rawNext && o.type === "delivery" && rawNext.to === "completed"
-              ? { ...rawNext, label: "Delivered" }
+              ? { ...rawNext, label: "Mark delivered" }
               : rawNext && o.type === "delivery" && rawNext.to === "ready"
                 ? { ...rawNext, label: "Out for delivery" }
                 : rawNext;
@@ -154,7 +154,7 @@ export function OrdersBoard({ initialShops, initialOrders }: { initialShops: Sho
                     <p className="font-mono text-lg font-extrabold">{o.code}</p>
                     <p className="mt-0.5 text-xs text-mute">{o.shopName} · {clock(o.createdAt)} · {timeAgo(o.createdAt)}</p>
                   </div>
-                  <StatusPill status={o.status} />
+                  <StatusPill status={o.status} type={o.type} />
                 </header>
                 <div className="flex flex-wrap gap-2 px-5 pt-4 text-xs font-semibold">
                   <span className="inline-flex max-w-full items-center gap-1 rounded-lg bg-stone-100 px-2 py-1">
