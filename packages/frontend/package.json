@@ -1,6 +1,6 @@
 {
   "name": "@orderlah/frontend",
-  "version": "0.1.8",
+  "version": "0.1.9",
   "private": true,
   "scripts": {
     "dev": "next dev --hostname 127.0.0.1 --port 50211",
