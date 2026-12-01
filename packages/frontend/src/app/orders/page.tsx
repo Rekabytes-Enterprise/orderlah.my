@@ -12,7 +12,7 @@ export const metadata = { title: "Your orders" };
 
 export default async function OrdersPage() {
   const raw = (await cookies()).get("orderlah.orders")?.value ?? "";
-  const ids = raw.split(",").map((s) => decodeURIComponent(s)).filter((s) => /^CF-[A-Z0-9-]{4,20}$/.test(s)).slice(0, 50);
+  const ids = raw.split(",").map((s) => decodeURIComponent(s)).filter((s) => /^(CF-[A-Z0-9-]{4,20}|[A-Z]{2,3}\d{3,10})$/.test(s)).slice(0, 50);
   const orders = await getOrders(ids).catch(() => [] as Order[]);
 
   const active = orders.filter((o) => ["pending", "preparing", "ready"].includes(o.status));
