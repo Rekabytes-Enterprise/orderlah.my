@@ -1,6 +1,6 @@
 {
   "name": "@orderlah/db",
-  "version": "0.1.11",
+  "version": "0.1.12",
   "private": true,
   "scripts": {
     "migrate:deploy": "cargo run --locked --bin orderlah-db -- migrate deploy",
