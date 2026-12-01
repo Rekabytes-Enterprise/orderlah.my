@@ -151,7 +151,9 @@ creates secrets or Cloudflare hostnames.
      operator, sellers register themselves through Reka sign-in. For Reka
      sign-in also `REKA_AUTH_ISSUER`, `REKA_AUTH_CLIENT_ID`,
      `REKA_AUTH_CLIENT_SECRET` (32+) and `SHOP_CONSOLE_URL=https://shop.orderlah.my`;
-     leave all four out to keep it off.
+     leave all four out to keep it off. For images on the CDN also the five
+     `R2_*` settings; see the `orderlah-r2-cdn` skill. The user puts the R2
+     key and secret in the file themselves.
    - `frontend.env`: `BACKEND_URL=http://backend:50210`.
    - `shop.env`: `ENV=production`, the same `SHOP_TOKEN_SECRET`,
      `SHOP_URL=https://orderlah.my`.

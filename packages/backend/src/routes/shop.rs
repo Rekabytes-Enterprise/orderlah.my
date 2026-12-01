@@ -370,6 +370,16 @@ fn image_extension(bytes: &[u8]) -> Option<&'static str> {
     }
 }
 
+fn image_content_type(ext: &str) -> &'static str {
+    match ext {
+        "jpg" => "image/jpeg",
+        "png" => "image/png",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        _ => "image/avif",
+    }
+}
+
 async fn upload(
     State(state): State<AppState>,
     mut form: Multipart,
@@ -397,19 +407,32 @@ async fn upload(
         let ext = image_extension(&bytes)
             .ok_or_else(|| ApiError::invalid("Use a JPG, PNG, WebP, GIF or AVIF image"))?;
         let name = format!("{}.{ext}", uuid::Uuid::new_v4());
-        tokio::fs::write(state.config.upload_dir.join(&name), &bytes)
-            .await
-            .map_err(|error| {
-                tracing::error!(%error, "could not save upload");
-                ApiError::new(
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    "Could not save the image",
-                )
-            })?;
-        return Ok((
-            StatusCode::CREATED,
-            Json(json!({ "url": format!("/uploads/{name}") })),
-        ));
+        let failed = || {
+            ApiError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Could not save the image",
+            )
+        };
+        // R2 behind the CDN when configured; the local volume otherwise.
+        let url = match &state.config.r2 {
+            Some(r2) => r2
+                .put(&name, image_content_type(ext), bytes)
+                .await
+                .map_err(|error| {
+                    tracing::error!(%error, "could not store upload in R2");
+                    failed()
+                })?,
+            None => {
+                tokio::fs::write(state.config.upload_dir.join(&name), &bytes)
+                    .await
+                    .map_err(|error| {
+                        tracing::error!(%error, "could not save upload");
+                        failed()
+                    })?;
+                format!("/uploads/{name}")
+            }
+        };
+        return Ok((StatusCode::CREATED, Json(json!({ "url": url }))));
     }
     Err(ApiError::invalid("Choose an image to upload"))
 }

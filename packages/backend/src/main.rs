@@ -36,6 +36,10 @@ async fn run() -> Result<(), String> {
         }
         Some(_) => {}
     }
+    match &config.r2 {
+        Some(r2) => tracing::info!(bucket = r2.bucket_name(), "image uploads go to R2"),
+        None => tracing::info!("R2 is not configured; image uploads stay in UPLOAD_DIR"),
+    }
     let store = Store::open(&config.database_url).await?;
     let bind = config.bind;
     let state = AppState {

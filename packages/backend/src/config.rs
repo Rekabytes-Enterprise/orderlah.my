@@ -34,6 +34,8 @@ pub struct Config {
     /// None turns the shop API off.
     pub shop: Option<Shop>,
     pub reka: Option<Reka>,
+    /// None keeps uploads on UPLOAD_DIR, served at /uploads.
+    pub r2: Option<crate::storage::R2>,
 }
 
 fn var(name: &str) -> String {
@@ -147,6 +149,7 @@ impl Config {
                 })
             }
         };
+        let r2 = crate::storage::R2::from_env(var, production)?;
         Ok(Self {
             bind,
             database_url,
@@ -154,6 +157,7 @@ impl Config {
             timezone,
             shop,
             reka,
+            r2,
         })
     }
 }
