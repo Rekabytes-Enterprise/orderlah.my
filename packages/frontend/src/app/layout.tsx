@@ -3,6 +3,8 @@ import { Plus_Jakarta_Sans } from "next/font/google";
 import "./globals.css";
 import { CartProvider } from "../lib/cart";
 import { customerSignedIn } from "../lib/auth.server";
+import { backendOrigin } from "../lib/server";
+import { SessionProvider } from "../lib/session";
 import { Nav } from "../components/Nav";
 import { SwRegister } from "../components/SwRegister";
 import { InstallBanner } from "../components/InstallBanner";
@@ -26,13 +28,22 @@ export const viewport: Viewport = {
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const signedIn = await customerSignedIn().catch(() => false);
+  let rekaWeb = false;
+  try {
+    const response = await fetch(`${backendOrigin()}/v1/auth`, { cache: "no-store", redirect: "error", signal: AbortSignal.timeout(3000) });
+    if (response.ok) rekaWeb = (await response.json())?.reka === true;
+  } catch {
+    // Backend down: treat as not-required; the order POST still enforces server-side.
+  }
   return (
     <html lang="en" className={jakarta.variable}>
       <body className="min-h-dvh font-sans">
-        <CartProvider>
-          <Nav signedIn={signedIn} />
-          {children}
-        </CartProvider>
+        <SessionProvider value={{ signedIn, rekaWeb }}>
+          <CartProvider>
+            <Nav />
+            {children}
+          </CartProvider>
+        </SessionProvider>
         <SwRegister />
         <InstallBanner />
       </body>

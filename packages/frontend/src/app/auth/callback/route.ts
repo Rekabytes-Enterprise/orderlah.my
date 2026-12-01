@@ -26,7 +26,10 @@ export async function GET(request: NextRequest) {
     const value = await upstream.json().catch(() => null);
     if (!upstream.ok || typeof value?.token !== "string" || !verifyCustomerToken(value.token, config.tokenSecret))
       return local("/?auth=failed");
-    const response = local("/checkout");
+    // Return to where the customer came from (defaults to checkout).
+    const next = request.cookies.get("orderlah.auth_next")?.value || "/checkout";
+    const response = local(next);
+    response.cookies.set("orderlah.auth_next", "", { path: "/", maxAge: 0 });
     response.cookies.set(config.cookieName, value.token, {
       httpOnly: true,
       secure: config.production,

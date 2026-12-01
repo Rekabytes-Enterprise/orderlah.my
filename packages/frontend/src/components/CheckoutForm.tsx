@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, Check, Loader2, Paperclip, QrCode, ShoppingBag, Truck, User } from "lucide-react";
-import { loadProfile, rememberOrder, saveProfile, useCart } from "../lib/cart";
+import { loadProfile, saveProfile, useCart } from "../lib/cart";
 import { api, ApiError, uploadReceipt } from "../lib/api";
 import { rm } from "../lib/format";
 import type { Order, ShopDetail } from "../lib/types";
@@ -95,7 +95,6 @@ export function CheckoutForm({ signedIn, rekaWeb }: { signedIn: boolean; rekaWeb
       });
       saveProfile({ name: name.trim(), phone: phone.trim() });
       localStorage.setItem("orderlah.delivery_address", deliveryAddress.trim());
-      rememberOrder(order.code ?? order.id);
       setPlaced(true);
       clear();
       router.replace(`/orders/${order.code ?? order.id}?placed=1`);

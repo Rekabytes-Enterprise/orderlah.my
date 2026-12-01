@@ -45,9 +45,10 @@ async function handle(request: NextRequest, context: { params: Promise<{ path: s
   if (!verifyToken(token, config.tokenSecret)) return error(401, "Your session has expired. Please sign in again.");
 
   const upload = first === "uploads";
+  const sse = path[path.length - 1] === "events";
   let body: Uint8Array | undefined;
   const contentType = request.headers.get("content-type") ?? "";
-  if (request.method !== "GET" && request.method !== "DELETE") {
+  if (!sse && request.method !== "GET" && request.method !== "DELETE") {
     if (upload ? !contentType.startsWith("multipart/form-data") : contentType.split(";")[0]?.trim() !== "application/json")
       return error(400, upload ? "Expected an image upload." : "Expected a JSON request.");
     try {
@@ -62,14 +63,26 @@ async function handle(request: NextRequest, context: { params: Promise<{ path: s
       method: request.method,
       cache: "no-store",
       redirect: "error",
-      signal: AbortSignal.timeout(upload ? 60_000 : 15_000),
+      // SSE is long-lived: no timeout, and the body is streamed through.
+      signal: sse ? undefined : AbortSignal.timeout(upload ? 60_000 : 15_000),
       headers: {
-        Accept: "application/json",
+        Accept: sse ? "text/event-stream" : "application/json",
         Authorization: `Bearer ${token}`,
         ...(body === undefined ? {} : { "Content-Type": upload ? contentType : "application/json" }),
       },
       body: body as BodyInit | undefined,
     });
+    if (sse) {
+      return new Response(upstream.body, {
+        status: upstream.status,
+        headers: {
+          "Content-Type": upstream.headers.get("content-type") ?? "text/event-stream",
+          "Cache-Control": "no-store",
+          Connection: "keep-alive",
+          "X-Accel-Buffering": "no",
+        },
+      });
+    }
     const raw = Buffer.from(await readBounded(upstream, 4 * 1024 * 1024)).toString("utf8");
     return new NextResponse(upstream.status === 204 ? null : raw, {
       status: upstream.status,

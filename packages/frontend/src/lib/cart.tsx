@@ -1,5 +1,6 @@
 "use client";
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { api } from "./api";
 
 export type CartLine = {
   key: string;
@@ -13,6 +14,13 @@ export type CartLine = {
 
 export type Cart = { shopId: number; shopSlug: string; shopName: string; lines: CartLine[] } | null;
 
+type ServerCart = {
+  shopId: number | null;
+  shopSlug: string;
+  shopName: string;
+  lines: { productId: number; name: string; price: number; image: string | null; qty: number; note: string }[];
+};
+
 type Ctx = {
   cart: Cart;
   ready: boolean;
@@ -25,42 +33,70 @@ type Ctx = {
 };
 
 const CartContext = createContext<Ctx | null>(null);
-const KEY = "orderlah.cart.v1";
+
+const keyOf = (productId: number, note: string) => `${productId}:${note.trim().toLowerCase()}`;
+
+function toCart(s: ServerCart): Cart {
+  if (s.shopId == null || s.lines.length === 0) return null;
+  return {
+    shopId: s.shopId,
+    shopSlug: s.shopSlug,
+    shopName: s.shopName,
+    lines: s.lines.map((l) => ({ ...l, key: keyOf(l.productId, l.note) })),
+  };
+}
+
+// Sends the whole desired basket; the server validates products and prices.
+function toServer(cart: Cart) {
+  return {
+    shopId: cart?.shopId ?? 0,
+    items: (cart?.lines ?? []).map((l) => ({ productId: l.productId, qty: l.qty, note: l.note })),
+  };
+}
 
 export function CartProvider({ children }: { children: React.ReactNode }) {
   const [cart, setCart] = useState<Cart>(null);
   const [ready, setReady] = useState(false);
+  // Guards against a slow PUT overwriting a newer optimistic state.
+  const rev = useRef(0);
 
-  useEffect(() => {
-    try {
-      const raw = localStorage.getItem(KEY);
-      if (raw) setCart(JSON.parse(raw));
-    } catch {}
-    setReady(true);
-    const sync = (event: StorageEvent) => {
-      if (event.key === KEY) setCart(event.newValue ? JSON.parse(event.newValue) : null);
-    };
-    window.addEventListener("storage", sync);
-    return () => window.removeEventListener("storage", sync);
+  const load = useCallback(() => {
+    api<ServerCart>("/v1/cart")
+      .then((s) => setCart(toCart(s)))
+      .catch(() => setCart(null));
   }, []);
 
   useEffect(() => {
-    if (!ready) return;
-    if (cart && cart.lines.length) localStorage.setItem(KEY, JSON.stringify(cart));
-    else localStorage.removeItem(KEY);
-  }, [cart, ready]);
+    let stop = false;
+    api<ServerCart>("/v1/cart")
+      .then((s) => !stop && setCart(toCart(s)))
+      .catch(() => !stop && setCart(null))
+      .finally(() => !stop && setReady(true));
+    return () => { stop = true; };
+  }, []);
+
+  const push = useCallback((next: Cart) => {
+    setCart(next);
+    const my = ++rev.current;
+    api<ServerCart>("/v1/cart", { method: "PUT", body: toServer(next) })
+      .then((s) => { if (rev.current === my) setCart(toCart(s)); })
+      .catch(() => { if (rev.current === my) load(); });
+  }, [load]);
 
   const add: Ctx["add"] = useCallback((shop, line) => {
     setCart((current) => {
       const base = current && current.shopId === shop.id ? current : { shopId: shop.id, shopSlug: shop.slug, shopName: shop.name, lines: [] };
-      const key = `${line.productId}:${line.note.trim().toLowerCase()}`;
+      const key = keyOf(line.productId, line.note);
       const existing = base.lines.find((l) => l.key === key);
       const lines = existing
         ? base.lines.map((l) => (l.key === key ? { ...l, qty: Math.min(50, l.qty + line.qty) } : l))
         : [...base.lines, { ...line, key }];
-      return { ...base, lines };
+      const next = { ...base, lines };
+      // Defer the network write out of the state updater.
+      queueMicrotask(() => push(next));
+      return next;
     });
-  }, []);
+  }, [push]);
 
   const setQty = useCallback((key: string, qty: number) => {
     setCart((current) => {
@@ -68,8 +104,16 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       const lines = current.lines
         .map((l) => (l.key === key ? { ...l, qty: Math.min(50, qty) } : l))
         .filter((l) => l.qty > 0);
-      return lines.length ? { ...current, lines } : null;
+      const next = lines.length ? { ...current, lines } : null;
+      queueMicrotask(() => push(next));
+      return next;
     });
+  }, [push]);
+
+  const clear = useCallback(() => {
+    rev.current++;
+    setCart(null);
+    api<ServerCart>("/v1/cart", { method: "DELETE" }).catch(() => undefined);
   }, []);
 
   const value = useMemo<Ctx>(() => {
@@ -81,10 +125,10 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       subtotal: lines.reduce((n, l) => n + l.qty * l.price, 0),
       add,
       setQty,
-      clear: () => setCart(null),
+      clear,
       qtyOf: (id) => lines.filter((l) => l.productId === id).reduce((n, l) => n + l.qty, 0),
     };
-  }, [cart, ready, add, setQty]);
+  }, [cart, ready, add, setQty, clear]);
 
   return <CartContext.Provider value={value}>{children}</CartContext.Provider>;
 }
@@ -95,34 +139,14 @@ export function useCart() {
   return ctx;
 }
 
-const ORDERS = "orderlah.orders.v1";
-const PROFILE = "orderlah.profile.v1";
-const ORDERS_COOKIE = "orderlah.orders";
-
-export function rememberOrder(id: string) {
-  const ids: string[] = JSON.parse(localStorage.getItem(ORDERS) ?? "[]");
-  const next = [id, ...ids.filter((x) => x !== id)].slice(0, 50);
-  localStorage.setItem(ORDERS, JSON.stringify(next));
-  // Mirrored into a cookie so /orders can be server-rendered on first paint.
-  try {
-    document.cookie = `${ORDERS_COOKIE}=${next.map(encodeURIComponent).join(",")}; path=/; max-age=${90 * 24 * 3600}; SameSite=Lax`;
-  } catch {}
-}
-export function rememberedOrders(): string[] {
-  try {
-    return JSON.parse(localStorage.getItem(ORDERS) ?? "[]");
-  } catch {
-    return [];
-  }
-}
 export type Profile = { name: string; phone: string };
 export function loadProfile(): Profile {
   try {
-    return { name: "", phone: "", ...JSON.parse(localStorage.getItem(PROFILE) ?? "{}") };
+    return { name: "", phone: "", ...JSON.parse(localStorage.getItem("orderlah.profile.v1") ?? "{}") };
   } catch {
     return { name: "", phone: "" };
   }
 }
 export function saveProfile(profile: Profile) {
-  localStorage.setItem(PROFILE, JSON.stringify(profile));
+  localStorage.setItem("orderlah.profile.v1", JSON.stringify(profile));
 }

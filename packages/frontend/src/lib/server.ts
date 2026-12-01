@@ -9,9 +9,13 @@ export function backendOrigin(): string {
   return value.origin;
 }
 
-async function get<T>(path: string): Promise<T | null> {
+async function get<T>(path: string, token = ""): Promise<T | null> {
   try {
-    const response = await fetch(backendOrigin() + path, { cache: "no-store", signal: AbortSignal.timeout(8000) });
+    const response = await fetch(backendOrigin() + path, {
+      cache: "no-store",
+      signal: AbortSignal.timeout(8000),
+      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+    });
     if (response.status === 404) return null;
     if (!response.ok) throw new Error(`Backend answered ${response.status}`);
     return (await response.json()) as T;
@@ -28,6 +32,12 @@ export const getProducts = (params: { q?: string; featured?: boolean; limit?: nu
     `/v1/products?q=${encodeURIComponent(params.q ?? "")}&featured=${params.featured ? 1 : 0}&limit=${params.limit ?? 40}`,
   ).then((v) => v ?? []);
 
+/// Signed-in customer's order history, straight from the backend.
+export async function getMyOrders(token: string): Promise<Order[]> {
+  if (!token) return [];
+  const value = await get<Order[]>("/v1/orders", token);
+  return value ?? [];
+}
 export async function getOrders(ids: string[]): Promise<Order[]> {
   if (!ids.length) return [];
   const value = await get<Order[]>(`/v1/orders?ids=${ids.map(encodeURIComponent).join(",")}`);

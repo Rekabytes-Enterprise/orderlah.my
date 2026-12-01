@@ -22,6 +22,26 @@ pub struct AppState {
     pub store: store::Store,
     /// (minute, attempts) for the customer receipt upload throttle.
     pub receipt_gate: Arc<Mutex<(i64, u32)>>,
+    /// Order changes fan out here as (shop_id, order_id) for SSE subscribers.
+    pub order_events: tokio::sync::broadcast::Sender<(i64, String)>,
+}
+
+impl AppState {
+    pub fn new(config: config::Config, store: store::Store) -> Self {
+        let (order_events, _) = tokio::sync::broadcast::channel(256);
+        Self {
+            config: Arc::new(config),
+            store,
+            receipt_gate: Arc::new(Mutex::new((0, 0))),
+            order_events,
+        }
+    }
+
+    /// Best-effort publish; errors only when there are no subscribers, which
+    /// is fine — SSE clients resubscribe and refetch the current row.
+    pub fn publish_order(&self, shop_id: i64, order_id: &str) {
+        let _ = self.order_events.send((shop_id, order_id.to_owned()));
+    }
 }
 
 pub fn now() -> i64 {

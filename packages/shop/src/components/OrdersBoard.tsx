@@ -69,16 +69,31 @@ export function OrdersBoard({ initialShops, initialOrders }: { initialShops: Sho
     }
   }, [tab, shopId]);
 
+  // Always call the latest load() from the long-lived SSE handler.
+  const loadRef = useRef(load);
+  loadRef.current = load;
+
+  // Refetch on tab/shop change, but not on first mount (the server sent it).
   useEffect(() => {
-    // Skip the immediate refetch on first mount: the server just sent it.
     if (mounted.current) {
       setOrders([]);
       load();
     }
     mounted.current = true;
-    const timer = setInterval(load, 5000);
-    return () => clearInterval(timer);
   }, [load]);
+
+  // Live board over SSE: refetch when any of this seller's orders changes.
+  useEffect(() => {
+    const source = new EventSource("/api/v1/shop/orders/events");
+    const onEvent = (event: MessageEvent) => {
+      if (event.data === "1" || event.type === "hello" || event.type === "resync") void loadRef.current();
+    };
+    source.addEventListener("hello", onEvent);
+    source.addEventListener("changed", onEvent);
+    source.addEventListener("resync", onEvent);
+    source.onerror = () => setError(""); // EventSource reconnects by itself.
+    return () => source.close();
+  }, []);
 
   async function update(order: Order, patch: { status?: OrderStatus; paymentStatus?: "paid" | "unpaid" }) {
     setBusy(order.id);
@@ -98,7 +113,7 @@ export function OrdersBoard({ initialShops, initialOrders }: { initialShops: Sho
     <>
       <PageTitle
         title="Orders"
-        subtitle="Updates every 5 seconds. New orders chime."
+        subtitle="Live updates. New orders chime."
         action={
           <select
             value={shopId}

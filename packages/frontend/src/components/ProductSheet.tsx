@@ -4,10 +4,12 @@ import { Minus, Plus, X } from "lucide-react";
 import type { Product, Shop } from "../lib/types";
 import { rm } from "../lib/format";
 import { useCart } from "../lib/cart";
+import { useLoginRequired } from "../lib/session";
 import { Img } from "./Img";
 
 export function ProductSheet({ product, shop, onClose }: { product: Product; shop: Shop; onClose: () => void }) {
   const { cart, add } = useCart();
+  const loginRequired = useLoginRequired();
   const [qty, setQty] = useState(1);
   const [note, setNote] = useState("");
   const [confirmSwitch, setConfirmSwitch] = useState(false);
@@ -72,10 +74,16 @@ export function ProductSheet({ product, shop, onClose }: { product: Product; sho
               <Plus size={17} />
             </button>
           </div>
-          <button onClick={submit} className="btn-primary flex-1 justify-between px-5 whitespace-nowrap">
-            <span>{confirmSwitch ? "Clear and add" : "Add"}</span>
-            <span>{rm(product.price * qty)}</span>
-          </button>
+          {loginRequired ? (
+            <a href={`/auth/start?next=/shop/${shop.slug}`} className="btn-primary flex-1 justify-center px-5">
+              Sign in to order
+            </a>
+          ) : (
+            <button onClick={submit} className="btn-primary flex-1 justify-between px-5 whitespace-nowrap">
+              <span>{confirmSwitch ? "Clear and add" : "Add"}</span>
+              <span>{rm(product.price * qty)}</span>
+            </button>
+          )}
         </div>
       </div>
     </div>

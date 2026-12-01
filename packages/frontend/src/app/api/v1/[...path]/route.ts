@@ -6,19 +6,34 @@ import { cookies } from "next/headers";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-// Only the public shop API is reachable from the browser.
-const ALLOWED: Record<string, string[]> = { shops: ["GET"], products: ["GET"], orders: ["GET", "POST"], receipts: ["POST"] };
+// Only the public shop API is reachable from the browser. The customer bearer
+// is attached to every call so the cart and order history are session-scoped.
+const ALLOWED: Record<string, string[]> = {
+  shops: ["GET"],
+  products: ["GET"],
+  orders: ["GET", "POST"],
+  cart: ["GET", "PUT", "DELETE"],
+  receipts: ["POST"],
+};
+
+// orders/{id} is 2 segments; orders/{id}/events is 3 and only for GET (SSE).
+function allowed(first: string, method: string, segments: number): boolean {
+  if (!ALLOWED[first]?.includes(method)) return false;
+  if (segments <= 2) return true;
+  return first === "orders" && method === "GET" && segments === 3;
+}
 
 async function handle(request: NextRequest, context: { params: Promise<{ path: string[] }> }) {
   const { path } = await context.params;
   const first = path[0] ?? "";
-  if (!ALLOWED[first]?.includes(request.method) || path.length > 2) {
+  const sse = path[path.length - 1] === "events";
+  if (!allowed(first, request.method, path.length)) {
     return NextResponse.json({ error: { message: "Not found" } }, { status: 404 });
   }
   const upload = first === "receipts";
   let body: string | ArrayBuffer | undefined;
-  const headers: Record<string, string> = { Accept: "application/json" };
-  if (request.method === "POST") {
+  const headers: Record<string, string> = { Accept: sse ? "text/event-stream" : "application/json" };
+  if (request.method === "POST" || request.method === "PUT") {
     if (upload) {
       const ct = request.headers.get("content-type") ?? "";
       if (!ct.startsWith("multipart/form-data"))
@@ -37,25 +52,35 @@ async function handle(request: NextRequest, context: { params: Promise<{ path: s
     }
   }
   try {
-    const auth: Record<string, string> = {};
-    if (request.method === "POST" && first === "orders") {
-      const config = webAuthConfig();
-      const token = config.tokenSecret ? (await cookies()).get(config.cookieName)?.value ?? "" : "";
-      if (token) auth["Authorization"] = `Bearer ${token}`;
-    }
+    const config = webAuthConfig();
+    const token = config.tokenSecret ? (await cookies()).get(config.cookieName)?.value ?? "" : "";
+    if (token) headers["Authorization"] = `Bearer ${token}`;
     const upstream = await fetch(
       `${backendOrigin()}/v1/${path.map(encodeURIComponent).join("/")}${request.nextUrl.search}`,
       {
         method: request.method,
         cache: "no-store",
         redirect: "error",
-        signal: AbortSignal.timeout(upload ? 30000 : 15000),
-        headers: { ...headers, ...auth },
+        // SSE is a long-lived stream: no timeout on the fetch itself.
+        signal: sse ? undefined : AbortSignal.timeout(upload ? 30000 : 15000),
+        headers,
         body,
       },
     );
+    // Stream event-source responses through without buffering.
+    if (sse) {
+      return new Response(upstream.body, {
+        status: upstream.status,
+        headers: {
+          "Content-Type": upstream.headers.get("content-type") ?? "text/event-stream",
+          "Cache-Control": "no-store",
+          Connection: "keep-alive",
+          "X-Accel-Buffering": "no",
+        },
+      });
+    }
     const text = await upstream.text();
-    // Browsing data tolerates 5s of staleness; orders and POST never cache.
+    // Browsing data tolerates 5s of staleness; the rest never caches.
     const cacheable = request.method === "GET" && (first === "shops" || first === "products") && upstream.status === 200;
     return new NextResponse(text, {
       status: upstream.status,
@@ -69,4 +94,4 @@ async function handle(request: NextRequest, context: { params: Promise<{ path: s
   }
 }
 
-export { handle as GET, handle as POST };
+export { handle as GET, handle as POST, handle as PUT, handle as DELETE };

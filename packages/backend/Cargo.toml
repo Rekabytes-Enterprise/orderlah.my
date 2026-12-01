@@ -17,6 +17,9 @@ sqlx = { version = "0.8", default-features = false, features = [
     "tls-rustls",
 ] }
 axum = { version = "0.8.9", features = ["multipart"] }
+tokio-stream = { version = "0.1", features = ["sync"] }
+async-stream = "0.3"
+futures-util = "0.3"
 base64 = "0.22.1"
 dotenvy = "0.15.7"
 hmac = "0.12.1"

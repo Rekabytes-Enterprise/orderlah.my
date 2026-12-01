@@ -72,6 +72,7 @@ pub fn router(state: AppState) -> Router<AppState> {
                 .delete(delete_product),
         )
         .route("/orders", get(list_orders))
+        .route("/orders/events", get(super::events::shop_events))
         .route("/orders/{id}", patch(update_order))
         .route_layer(middleware::from_fn_with_state(state.clone(), require_shop));
     // Sellers sign in and register only through Reka Bytes (OIDC).
@@ -981,5 +982,9 @@ async fn update_order(
         .await?;
     let order = models::orders(tx.as_mut(), &rows).await?.remove(0);
     tx.commit().await?;
+    state.publish_order(
+        order["shopId"].as_i64().unwrap_or(0),
+        order["id"].as_str().unwrap_or(""),
+    );
     Ok(Json(order))
 }

@@ -16,30 +16,29 @@ export function OrderTracker({ initial, placed }: { initial: Order; placed: bool
   const [order, setOrder] = useState(initial);
   const [error, setError] = useState("");
 
+  // Live status over SSE: the backend pings when this order changes, then we
+  // refetch the full row through the same REST endpoint. EventSource
+  // reconnects on its own; a terminal status closes the stream.
   useEffect(() => {
     if (order.status === "completed" || order.status === "cancelled") return;
-    let stop = false;
-    let timer: ReturnType<typeof setTimeout>;
-    async function poll() {
+    const source = new EventSource(`/api/v1/orders/${encodeURIComponent(initial.code)}/events`);
+    const refetch = async () => {
       try {
         const next = await api<Order>(`/v1/orders/${encodeURIComponent(initial.code)}`);
-        if (stop) return;
         setOrder(next);
         setError("");
-        if (next.status === "completed" || next.status === "cancelled") return;
       } catch (e) {
-        if (stop) return;
         setError(e instanceof Error ? e.message : "Could not refresh this order.");
-        return;
       }
-      timer = setTimeout(poll, 5000);
-    }
-    timer = setTimeout(poll, 5000);
-    return () => {
-      stop = true;
-      clearTimeout(timer);
     };
-  }, [initial.id, order.status]);
+    source.addEventListener("hello", refetch);
+    source.addEventListener("changed", (event) => {
+      if ((event as MessageEvent).data === "1") void refetch();
+    });
+    source.addEventListener("resync", refetch);
+    source.onerror = () => setError(""); // EventSource keeps retrying on its own.
+    return () => source.close();
+  }, [initial.code, order.status]);
 
   const info = statusInfo(order);
   const Icon = ICONS[order.status];

@@ -1,7 +1,8 @@
 import { cookies } from "next/headers";
 import Link from "next/link";
 import { Receipt } from "lucide-react";
-import { getOrders } from "../../lib/server";
+import { customerToken } from "../../lib/auth.server";
+import { getMyOrders, getOrders } from "../../lib/server";
 import { rm, timeAgo } from "../../lib/format";
 import { statusInfo } from "../../lib/status";
 import type { Order } from "../../lib/types";
@@ -11,9 +12,17 @@ export const dynamic = "force-dynamic";
 export const metadata = { title: "Your orders" };
 
 export default async function OrdersPage() {
-  const raw = (await cookies()).get("orderlah.orders")?.value ?? "";
-  const ids = raw.split(",").map((s) => decodeURIComponent(s)).filter((s) => /^(CF-[A-Z0-9-]{4,20}|[A-Z]{2,3}\d{3,10})$/.test(s)).slice(0, 50);
-  const orders = await getOrders(ids).catch(() => [] as Order[]);
+  // Signed in: the backend returns this customer's whole history.
+  // Anonymous (development fallback): use the device's remembered ids.
+  const token = await customerToken();
+  let orders: Order[];
+  if (token) {
+    orders = await getMyOrders(token).catch(() => [] as Order[]);
+  } else {
+    const raw = (await cookies()).get("orderlah.orders")?.value ?? "";
+    const ids = raw.split(",").map((s) => decodeURIComponent(s)).filter((s) => /^(CF-[A-Z0-9-]{4,20}|[A-Z]{2,3}\d{3,10})$/.test(s)).slice(0, 50);
+    orders = await getOrders(ids).catch(() => [] as Order[]);
+  }
 
   const active = orders.filter((o) => ["pending", "preparing", "ready"].includes(o.status));
   const past = orders.filter((o) => !["pending", "preparing", "ready"].includes(o.status));

@@ -50,3 +50,11 @@ export async function customerSignedIn(): Promise<boolean> {
   const token = (await cookies()).get(config.cookieName)?.value ?? "";
   return verifyCustomerToken(token, config.tokenSecret);
 }
+
+/// The raw customer bearer token for server-side fetches, or "" if signed out.
+export async function customerToken(): Promise<string> {
+  const config = webAuthConfig();
+  if (!config.tokenSecret) return "";
+  const token = (await cookies()).get(config.cookieName)?.value ?? "";
+  return verifyCustomerToken(token, config.tokenSecret) ? token : "";
+}

@@ -3,7 +3,7 @@
   "info": {
     "title": "orderlah.my API",
     "version": "1.0.0",
-    "description": "All endpoints live under the `/v1` prefix and keep that version in the URL. `/v1/*` is the public customer API. `/v1/shop/*` is the seller API and needs a bearer token from the Reka Bytes sign-in (`POST /v1/shop/auth/callback`). Prices are integers in sen (RM 1.00 = 100). Errors always come back as `{ \"error\": { \"message\": \"...\" } }`. The customer and shop Next apps proxy these routes same-origin as `/api/v1/*` and `/api/v1/shop/*`; the browser never calls the backend directly. Sellers sign in and register only with a Reka Bytes account (OIDC authorization code + PKCE); there is no password sign-in. Checkout is delivery-first (pickup and dine-in remain); when a shop publishes a payment QR the customer scans it, uploads the receipt via /v1/receipts and attaches it to the order. New orders are delivery-only with QR payment: the customer scans the shop's QR, uploads the receipt, and gets a per-shop sequential code like RE0001."
+    "description": "All endpoints live under the `/v1` prefix and keep that version in the URL. `/v1/*` is the public customer API. `/v1/shop/*` is the seller API and needs a bearer token from the Reka Bytes sign-in (`POST /v1/shop/auth/callback`). Prices are integers in sen (RM 1.00 = 100). Errors always come back as `{ \"error\": { \"message\": \"...\" } }`. The customer and shop Next apps proxy these routes same-origin as `/api/v1/*` and `/api/v1/shop/*`; the browser never calls the backend directly. Sellers sign in and register only with a Reka Bytes account (OIDC authorization code + PKCE); there is no password sign-in. Checkout is delivery-first (pickup and dine-in remain); when a shop publishes a payment QR the customer scans it, uploads the receipt via /v1/receipts and attaches it to the order. New orders are delivery-only with QR payment: the customer scans the shop's QR, uploads the receipt, and gets a per-shop sequential code like RE0001. The cart is server-side (GET/PUT/DELETE /v1/cart, keyed by the customer session) and order status streams over SSE instead of polling."
   },
   "servers": [
     {
@@ -16,6 +16,10 @@
     {
       "name": "catalog",
       "description": "Public shop and product browsing (customer app)"
+    },
+    {
+      "name": "cart",
+      "description": "Server-side basket for the signed-in customer. No localStorage; the backend owns prices."
     },
     {
       "name": "orders",
@@ -424,7 +428,7 @@
           "orders"
         ],
         "summary": "Look orders up by id",
-        "description": "Bulk status poll for the customer's own orders. Unknown ids are skipped; at most 50 ids are read.",
+        "description": "Signed-in customers get their full order history (bearer session). Anonymous callers may pass ?ids= for a device list (development fallback).",
         "operationId": "listOrders",
         "parameters": [
           {
@@ -454,7 +458,12 @@
           "503": {
             "$ref": "#/components/responses/Storage"
           }
-        }
+        },
+        "security": [
+          {
+            "CustomerToken": []
+          }
+        ]
       },
       "post": {
         "tags": [
@@ -1615,6 +1624,166 @@
           }
         }
       }
+    },
+    "/v1/cart": {
+      "get": {
+        "tags": [
+          "cart"
+        ],
+        "summary": "Read the signed-in customer's basket",
+        "description": "Server-side cart keyed by the customer session (bearer from /v1/auth/callback). Returns the current shop, lines with backend prices, count and subtotal. Sold-out or removed products drop out automatically. 401 when signed out.",
+        "operationId": "getCart",
+        "security": [
+          {
+            "CustomerToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Cart.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Cart"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "cart"
+        ],
+        "summary": "Replace the whole basket",
+        "description": "Sends the desired items; the server validates each product against the shop and recomputes prices. A cart belongs to one shop; a different shopId replaces the basket. qty 0 drops a line.",
+        "operationId": "setCart",
+        "security": [
+          {
+            "CustomerToken": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CartInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Canonical cart.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Cart"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "cart"
+        ],
+        "summary": "Empty the basket",
+        "operationId": "clearCart",
+        "security": [
+          {
+            "CustomerToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Empty cart.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Cart"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      }
+    },
+    "/v1/orders/{id}/events": {
+      "get": {
+        "tags": [
+          "orders"
+        ],
+        "summary": "Stream one order's status (SSE)",
+        "description": "Server-Sent Events. Opens with an `hello` event, then a `changed` event whose data is `1` when this order (by id or code) changed and `0` otherwise; `resync` after a lag. A keep-alive comment every 15s holds the connection. The client refetches GET /v1/orders/{id} on a `1`. EventSource reconnects automatically.",
+        "operationId": "orderEvents",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "text/event-stream.",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/shop/orders/events": {
+      "get": {
+        "tags": [
+          "shop"
+        ],
+        "summary": "Stream the seller board (SSE)",
+        "description": "Server-Sent Events for the seller console: a `changed` event fires whenever any order in the caller's shops changes, so the board refetches instead of polling.",
+        "operationId": "shopOrderEvents",
+        "security": [
+          {
+            "ShopToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "text/event-stream.",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1623,6 +1792,11 @@
         "type": "http",
         "scheme": "bearer",
         "description": "The token from POST /v1/shop/auth/callback. HS256-signed, 8-hour lifetime, sent as `Authorization: Bearer <token>`. The shop Next app stores it in an httpOnly cookie and attaches it server-side."
+      },
+      "CustomerToken": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "Customer session token from POST /v1/auth/callback (audience orderlah-web)."
       }
     },
     "parameters": {
@@ -2469,6 +2643,97 @@
         "required": [
           "code",
           "state"
+        ]
+      },
+      "Cart": {
+        "type": "object",
+        "properties": {
+          "shopId": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "shopSlug": {
+            "type": "string"
+          },
+          "shopName": {
+            "type": "string"
+          },
+          "count": {
+            "type": "integer"
+          },
+          "subtotal": {
+            "type": "integer",
+            "description": "Sen, computed server-side."
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "productId": {
+                  "type": "integer",
+                  "format": "int64"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "price": {
+                  "type": "integer"
+                },
+                "image": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "qty": {
+                  "type": "integer"
+                },
+                "note": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "CartInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "shopId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "items": {
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "productId": {
+                  "type": "integer",
+                  "format": "int64"
+                },
+                "qty": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 50
+                },
+                "note": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "required": [
+          "shopId",
+          "items"
         ]
       }
     }

@@ -1,7 +1,7 @@
 use axum::{
     Json, Router,
     extract::{DefaultBodyLimit, Multipart, Path, Query, State},
-    http::StatusCode,
+    http::{HeaderMap, StatusCode},
     routing::{get, post},
 };
 use rand::Rng;
@@ -26,6 +26,8 @@ pub fn router() -> Router<AppState> {
         .route("/products", get(list_products))
         .route("/orders", get(list_orders).post(create_order))
         .route("/orders/{id}", get(order_detail))
+        .route("/orders/{id}/events", get(super::events::order_events))
+        .nest("/cart", super::cart::router())
         .route(
             "/receipts",
             post(create_receipt).layer(DefaultBodyLimit::max(MAX_RECEIPT_BYTES + 64 * 1024)),
@@ -182,6 +184,17 @@ fn code_prefix(slug: &str) -> String {
     letters.chars().take(2).collect::<String>().to_uppercase()
 }
 
+/// Resolves a customer session token from the Authorization header, if any.
+pub fn customer_from_headers(state: &AppState, headers: &HeaderMap) -> Option<i64> {
+    let secret = state.config.shop.as_ref()?.token_secret.clone();
+    let token = headers
+        .get(axum::http::header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("Bearer "))
+        .unwrap_or("");
+    auth::verify_customer(token, &secret, now())
+}
+
 async fn create_order(
     State(state): State<AppState>,
     headers: axum::http::HeaderMap,
@@ -190,24 +203,9 @@ async fn create_order(
     // Customers sign in with Reka Bytes once configured; anonymous orders
     // remain only as a development fallback.
     let customer_id = if state.config.reka_web.is_some() {
-        let secret = state
-            .config
-            .shop
-            .as_ref()
-            .ok_or(ApiError::not_found("Not found"))?
-            .token_secret
-            .clone();
-        let token = headers
-            .get(axum::http::header::AUTHORIZATION)
-            .and_then(|v| v.to_str().ok())
-            .and_then(|v| v.strip_prefix("Bearer "))
-            .unwrap_or("");
-        Some(
-            auth::verify_customer(token, &secret, now())
-                .ok_or_else(ApiError::unauthorized_customer)?,
-        )
+        Some(customer_from_headers(&state, &headers).ok_or_else(ApiError::unauthorized_customer)?)
     } else {
-        None
+        customer_from_headers(&state, &headers)
     };
     let name = models::text(&input.customer_name, "Name", 80, true)?;
     let phone = models::text(&input.customer_phone, "Phone number", 20, true)?;
@@ -385,6 +383,10 @@ async fn create_order(
         .await?;
     let order = models::orders(tx.as_mut(), &rows).await?.remove(0);
     tx.commit().await?;
+    state.publish_order(
+        order["shopId"].as_i64().unwrap_or(0),
+        order["id"].as_str().unwrap_or(""),
+    );
     tracing::info!(order = %order["code"], "order placed");
     Ok((StatusCode::CREATED, Json(order)))
 }
@@ -397,8 +399,22 @@ struct IdsQuery {
 
 async fn list_orders(
     State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
     Query(query): Query<IdsQuery>,
 ) -> ApiResult<Json<Value>> {
+    // Signed-in customers get their full order history from the backend;
+    // the ids list remains only for anonymous/device lookups.
+    if let Some(customer_id) = customer_from_headers(&state, &headers) {
+        let rows = sqlx::query(&format!(
+            "{ORDER_SELECT} WHERE o.customer_id = $1 ORDER BY o.created_at DESC LIMIT 100"
+        ))
+        .bind(customer_id)
+        .fetch_all(state.store.pool())
+        .await?;
+        return Ok(Json(Value::Array(
+            models::orders(state.store.pool(), &rows).await?,
+        )));
+    }
     let ids: Vec<String> = query
         .ids
         .split(',')
