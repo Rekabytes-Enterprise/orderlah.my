@@ -2,7 +2,7 @@
   "name": "orderlah.my",
   "private": true,
   "packageManager": "pnpm@11.9.0",
-  "version": "0.1.9",
+  "version": "0.1.10",
   "scripts": {
     "dev": "pnpm -r --parallel dev",
     "build": "pnpm -r build",
