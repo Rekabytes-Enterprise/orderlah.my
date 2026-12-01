@@ -80,7 +80,7 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route_layer(middleware::from_fn_with_state(state, shop_enabled))
 }
 
-/// With no operator credentials configured, the shop API does not exist.
+/// With no SHOP_TOKEN_SECRET configured, the shop API does not exist.
 async fn shop_enabled(State(state): State<AppState>, request: Request, next: Next) -> Response {
     if state.config.shop.is_none() {
         return axum::response::IntoResponse::into_response(ApiError::not_found("Not found"));
@@ -124,7 +124,7 @@ async fn login(
     State(state): State<AppState>,
     Json(input): Json<LoginInput>,
 ) -> ApiResult<Json<Value>> {
-    let admin = state
+    let shop = state
         .config
         .shop
         .as_ref()
@@ -147,8 +147,11 @@ async fn login(
     let email = input.email.trim().to_lowercase();
     // Sellers sign in through Reka Bytes (/v1/shop/auth); this form is the
     // platform operator fallback from SHOP_USERNAME / SHOP_PASSWORD.
-    let operator_ok = auth::safe_equal(&email, &admin.username.to_lowercase())
-        && auth::safe_equal(&input.password, &admin.password);
+    // With no operator configured, every attempt fails the same way.
+    let operator_ok = shop.operator.as_ref().is_some_and(|op| {
+        auth::safe_equal(&email, &op.username.to_lowercase())
+            && auth::safe_equal(&input.password, &op.password)
+    });
     if !operator_ok {
         tokio::time::sleep(std::time::Duration::from_millis(400)).await;
         return Err(ApiError::new(
@@ -157,7 +160,7 @@ async fn login(
         ));
     }
     Ok(Json(
-        json!({ "token": auth::issue(&admin.token_secret, now(), 0) }),
+        json!({ "token": auth::issue(&shop.token_secret, now(), 0) }),
     ))
 }
 

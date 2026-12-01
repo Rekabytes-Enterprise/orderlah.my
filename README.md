@@ -32,7 +32,7 @@ Needs Node 22+, pnpm 11, Rust 1.93+ and PostgreSQL.
    ```
 2. Copy each `.env.example` to `.env` in `packages/db`, `packages/backend`, `packages/frontend` and `packages/shop`, then fill in:
    - `DATABASE_URL` in `db` and `backend`.
-   - `SHOP_USERNAME` (an email), `SHOP_PASSWORD` and `SHOP_TOKEN_SECRET` in `backend`.
+   - `SHOP_TOKEN_SECRET` in `backend`. `SHOP_USERNAME` (an email) and `SHOP_PASSWORD` are optional: set both only if you want a platform operator who sees every shop.
    - Optional Reka Bytes sign-in: register a client in [auth-rekabytes](../auth-rekabytes) (`node src/register-client.ts orderlah "orderlah.my seller console" http://localhost:50212/auth/callback`), then set `REKA_AUTH_ISSUER`, `REKA_AUTH_CLIENT_ID`, `REKA_AUTH_CLIENT_SECRET` and `SHOP_CONSOLE_URL` in `backend`.
    - The same `SHOP_TOKEN_SECRET` in `shop`.
 3. Install and migrate:
@@ -46,14 +46,14 @@ Needs Node 22+, pnpm 11, Rust 1.93+ and PostgreSQL.
    ```
 
 Customer app: http://localhost:50211
-Seller console: http://localhost:50212 (sellers sign in with their Reka Bytes account; the `SHOP_USERNAME` operator sees every shop)
+Seller console: http://localhost:50212 (sellers register by signing in with their Reka Bytes account; the optional `SHOP_USERNAME` operator sees every shop)
 API docs: http://127.0.0.1:50210/docs
 
 There are no seeds — real data from now on. The backend applies pending migrations when it starts.
 
 ## Notes
 
-- Seller accounts come from Reka Bytes (rekabytes-auth, OIDC authorization code + PKCE + nonce, verified against the issuer JWKS). First sign-in creates or links the `sellers` row keyed by (issuer, subject). The email/password login is only for the `SHOP_USERNAME` platform operator. Sellers can own at most 2 shops.
+- Seller accounts come from Reka Bytes (rekabytes-auth, OIDC authorization code + PKCE + nonce, verified against the issuer JWKS). First sign-in creates or links the `sellers` row keyed by (issuer, subject). The email/password login is only for the optional `SHOP_USERNAME` platform operator; with no operator set it always rejects. Registered sellers are never the operator. Sellers can own at most 2 shops.
 - Prices are stored in sen (RM 1.00 = 100). The server computes order totals from its own prices.
 - One basket holds items from one cafe. Adding from another cafe asks before clearing it.
 - Order status: sent, preparing, ready, completed, or cancelled. The customer page polls every 5 seconds. The seller board polls too and chimes on new orders.
@@ -75,7 +75,7 @@ GitHub Actions runs the full gate (Rust fmt/clippy/tests, web type checks and bu
 
 ## Production (rkb)
 
-Production runs on the `rkb` server as the compose project `orderlah` in `/mnt/storage/orderlah/`, pulling the tagged images from GHCR. The Cloudflare tunnel public hostnames route to the services, each publishing its single port (no `host:container` mapping — one value, host port equals container port):
+Production runs on the `rkb` server as the compose project `orderlah` in `/mnt/storage/orderlah/`, pulling the tagged images from GHCR. The Cloudflare tunnel public hostnames route to the services on the docker bridge `10.0.0.1`:
 
 | Service | Port | Public |
 | --- | --- | --- |
@@ -83,10 +83,11 @@ Production runs on the `rkb` server as the compose project `orderlah` in `/mnt/s
 | frontend | `50211` | `orderlah.my` |
 | shop | `50212` | `shop.orderlah.my` |
 
-The services listen on these ports inside the container and publish the same
-numbers, so compose lines read `- "50210"`, not `- "50210:50210"`. The old
-50200-range mapping is retired (`hitl-web` still holds `0.0.0.0:50200` on
-`rkb`, which orderlah no longer uses). The server does not update itself: a
+The services listen on these ports inside the container and compose publishes
+the same numbers on `10.0.0.1` only, so compose lines read
+`- "10.0.0.1:50210:50210"`. The single-value form `- "50210"` would publish on a
+random host port and break the tunnel routes. Port 50200 is taken on `rkb` by
+`hitl-web`. The server does not update itself: a
 release reaches it only through the redeploy steps. The full procedure
 (version bump, tag, watching the build, backup, redeploy, rollback,
 first-time setup and the compose file) is in

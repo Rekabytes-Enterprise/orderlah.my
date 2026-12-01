@@ -1,9 +1,16 @@
 use openidconnect::{ClientId, ClientSecret, IssuerUrl, RedirectUrl};
 use std::{env, net::SocketAddr, path::PathBuf};
 
-pub struct Shop {
+/// Platform operator account (SHOP_USERNAME / SHOP_PASSWORD). Optional:
+/// sellers register through Reka Bytes sign-in and are never the operator.
+pub struct Operator {
     pub username: String,
     pub password: String,
+}
+
+pub struct Shop {
+    /// None turns the operator password form off; sellers still sign in.
+    pub operator: Option<Operator>,
     pub token_secret: String,
 }
 
@@ -64,18 +71,24 @@ impl Config {
             var("SHOP_PASSWORD"),
             var("SHOP_TOKEN_SECRET"),
         );
-        let shop = if username.is_empty() || password.is_empty() || token_secret.is_empty() {
+        let shop = if token_secret.is_empty() {
             None
         } else {
-            if production && (password.len() < 8 || token_secret.len() < 32) {
-                return Err(
-                    "Production needs SHOP_PASSWORD of 8+ and SHOP_TOKEN_SECRET of 32+ characters"
-                        .into(),
-                );
+            if production && token_secret.len() < 32 {
+                return Err("Production needs a SHOP_TOKEN_SECRET of 32+ characters".into());
             }
+            let operator = match (username.is_empty(), password.is_empty()) {
+                (true, true) => None,
+                (false, false) => {
+                    if production && password.len() < 8 {
+                        return Err("Production needs a SHOP_PASSWORD of 8+ characters".into());
+                    }
+                    Some(Operator { username, password })
+                }
+                _ => return Err("Set SHOP_USERNAME and SHOP_PASSWORD together, or neither".into()),
+            };
             Some(Shop {
-                username,
-                password,
+                operator,
                 token_secret,
             })
         };

@@ -28,10 +28,12 @@ async fn run() -> Result<(), String> {
     tokio::fs::create_dir_all(&config.upload_dir)
         .await
         .map_err(|_| "Cannot create UPLOAD_DIR".to_owned())?;
-    if config.shop.is_none() {
-        tracing::warn!(
-            "SHOP_USERNAME, SHOP_PASSWORD and SHOP_TOKEN_SECRET are not all set; shop API is off"
-        );
+    match &config.shop {
+        None => tracing::warn!("SHOP_TOKEN_SECRET is not set; shop API is off"),
+        Some(shop) if shop.operator.is_none() => {
+            tracing::info!("SHOP_USERNAME and SHOP_PASSWORD are not set; operator sign-in is off")
+        }
+        Some(_) => {}
     }
     let store = Store::open(&config.database_url).await?;
     let bind = config.bind;

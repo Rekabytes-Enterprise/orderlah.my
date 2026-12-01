@@ -9,7 +9,7 @@
 - A batch acquires a session-level advisory lock, creates the `_sqlx_migrations` ledger if missing, then applies each pending migration in its own transaction with a SHA-384 checksum recorded. Concurrent deploys apply each migration once.
 - The batch fails closed: modified applied checksums (`VersionMismatch`), unknown applied versions and failing statements abort. DDL inside the failed migration rolls back.
 - Commands: `pnpm db:migrate:deploy`, `pnpm db:migrate:status` (also `pnpm db:bootstrap` as an alias for deploy). The backend additionally runs pending migrations on startup (`Store::open`).
-- There are no seeds and no demo data. Sellers sign in with their Reka Bytes account via the OIDC endpoints in `packages/backend/src/routes/reka.rs` (first sign-in creates or links the `sellers` row by issuer + subject), and only ever see their own rows (max 2 shops per seller); the platform operator (`SHOP_USERNAME`, token seller id 0) sees everything. Legacy shops with a NULL owner stay operator-owned.
+- There are no seeds and no demo data. Sellers sign in with their Reka Bytes account via the OIDC endpoints in `packages/backend/src/routes/reka.rs` (first sign-in creates or links the `sellers` row by issuer + subject), and only ever see their own rows (max 2 shops per seller); the optional platform operator (`SHOP_USERNAME`, token seller id 0) sees everything. Sellers created by sign-in are never the operator. Legacy shops with a NULL owner stay operator-owned.
 
 ## URLs and TLS
 

@@ -63,9 +63,11 @@ If it says "unauthorized", stop and ask the user to make the packages public.
 
 Everything is in `/mnt/storage/orderlah/` on `rkb` (`ssh rkb`, user
 `rekabytes`, docker group, no sudo). The stack is the compose project
-`orderlah`. Each service listens on its own port inside the container and
-compose publishes that same port with the single-value syntax (`- "50210"`,
-never a `50210:50210` mapping):
+`orderlah`. Each service listens on its own port inside the container, and
+compose publishes it on the same number bound to the docker bridge, as Reka
+Gaming does (`- "10.0.0.1:50210:50210"`). Never use the single-value form
+`- "50210"`: Docker then picks a random host port on every interface and the
+Cloudflare routes to `10.0.0.1:<port>` stop working.
 
 | Service  | Port    | Public                    |
 | -------- | ------- | ------------------------- |
@@ -73,16 +75,13 @@ never a `50210:50210` mapping):
 | frontend | `50211` | `orderlah.my`             |
 | shop     | `50212` | `shop.orderlah.my`        |
 
-Do not use 50200 anywhere: `hitl-web` holds `0.0.0.0:50200` on `rkb`, and the
-orderlah stack left that range when the ports moved to 50210/50211/50212. When
-redeploying the first image built after the move, replace the old
-`10.0.0.1:50210:50200`-style port lines with the single values above. The
+Do not use 50200 anywhere: `hitl-web` holds `0.0.0.0:50200` on `rkb`. The
 frontend and shop reach the backend inside the compose network at
 `http://backend:50210`. The public API at `api.orderlah.my` is for
 clients outside the stack.
 
 Secrets are in `.env` (`POSTGRES_PASSWORD`, `ORDERLAH_VERSION`),
-`backend.env` and `shop.env`, all mode 600. Never print them, never copy them
+`backend.env`, `frontend.env` and `shop.env`, all mode 600. Never print them, never copy them
 off `rkb`, and never replace them during a redeploy.
 
 1. Back up the database and uploads:
@@ -147,15 +146,15 @@ creates secrets or Cloudflare hostnames.
    - `.env`: `POSTGRES_PASSWORD=<generated>`, `ORDERLAH_VERSION=X.Y.Z`.
    - `backend.env`: `ENV=production`,
      `DATABASE_URL=postgresql://orderlah:<POSTGRES_PASSWORD>@postgres:5432/orderlah?sslmode=disable`,
-     `SHOP_TIMEZONE=Asia/Kuala_Lumpur`, `SHOP_USERNAME=<operator email from the user>`,
-     `SHOP_PASSWORD=<generated>`, `SHOP_TOKEN_SECRET=<generated>`. For Reka
+     `SHOP_TIMEZONE=Asia/Kuala_Lumpur`, `SHOP_TOKEN_SECRET=<generated>`,
+     and `SHOP_USERNAME=` and `SHOP_PASSWORD=` left empty: there is no
+     operator, sellers register themselves through Reka sign-in. For Reka
      sign-in also `REKA_AUTH_ISSUER`, `REKA_AUTH_CLIENT_ID`,
      `REKA_AUTH_CLIENT_SECRET` (32+) and `SHOP_CONSOLE_URL=https://shop.orderlah.my`;
      leave all four out to keep it off.
+   - `frontend.env`: `BACKEND_URL=http://backend:50210`.
    - `shop.env`: `ENV=production`, the same `SHOP_TOKEN_SECRET`,
      `SHOP_URL=https://orderlah.my`.
-   - `admin-login.txt`: the operator email and password, for the user to read
-     on `rkb` themselves.
 3. Write `compose.yaml` (mode 600):
 
    ```yaml
@@ -192,7 +191,7 @@ creates secrets or Cloudflare hostnames.
        volumes:
          - uploads:/data/uploads
        ports:
-         - "50210"
+         - "10.0.0.1:50210:50210"
        depends_on:
          postgres:
            condition: service_healthy
@@ -203,7 +202,7 @@ creates secrets or Cloudflare hostnames.
        environment:
          BACKEND_URL: http://backend:50210
        ports:
-         - "50211"
+         - "10.0.0.1:50211:50211"
        depends_on:
          backend:
            condition: service_healthy
@@ -215,7 +214,7 @@ creates secrets or Cloudflare hostnames.
        environment:
          BACKEND_URL: http://backend:50210
        ports:
-         - "50212"
+         - "10.0.0.1:50212:50212"
        depends_on:
          backend:
            condition: service_healthy
