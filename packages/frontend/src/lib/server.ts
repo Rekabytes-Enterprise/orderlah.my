@@ -1,5 +1,5 @@
 import "server-only";
-import type { Product, Shop, ShopDetail } from "./types";
+import type { Order, Product, Shop, ShopDetail } from "./types";
 
 export function backendOrigin(): string {
   const raw = process.env.BACKEND_URL?.trim();
@@ -27,3 +27,10 @@ export const getProducts = (params: { q?: string; featured?: boolean; limit?: nu
   get<Product[]>(
     `/v1/products?q=${encodeURIComponent(params.q ?? "")}&featured=${params.featured ? 1 : 0}&limit=${params.limit ?? 40}`,
   ).then((v) => v ?? []);
+
+export async function getOrders(ids: string[]): Promise<Order[]> {
+  if (!ids.length) return [];
+  const value = await get<Order[]>(`/v1/orders?ids=${ids.map(encodeURIComponent).join(",")}`);
+  return value ?? [];
+}
+export const getOrder = (id: string) => get<Order>(`/v1/orders/${encodeURIComponent(id)}`);

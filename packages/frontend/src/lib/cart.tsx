@@ -95,12 +95,18 @@ export function useCart() {
   return ctx;
 }
 
-const ORDERS = "cafe.orders.v1";
+const ORDERS = "orderlah.orders.v1";
 const PROFILE = "orderlah.profile.v1";
+const ORDERS_COOKIE = "orderlah.orders";
 
 export function rememberOrder(id: string) {
   const ids: string[] = JSON.parse(localStorage.getItem(ORDERS) ?? "[]");
-  localStorage.setItem(ORDERS, JSON.stringify([id, ...ids.filter((x) => x !== id)].slice(0, 50)));
+  const next = [id, ...ids.filter((x) => x !== id)].slice(0, 50);
+  localStorage.setItem(ORDERS, JSON.stringify(next));
+  // Mirrored into a cookie so /orders can be server-rendered on first paint.
+  try {
+    document.cookie = `${ORDERS_COOKIE}=${next.map(encodeURIComponent).join(",")}; path=/; max-age=${90 * 24 * 3600}; SameSite=Lax`;
+  } catch {}
 }
 export function rememberedOrders(): string[] {
   try {

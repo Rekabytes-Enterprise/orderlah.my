@@ -93,3 +93,24 @@ export async function readBounded(source: Request | Response, maximum: number): 
   }
   return Buffer.concat(chunks);
 }
+
+/**
+ * Server-side read for server components: same cookie + token check the proxy
+ * uses, so a page's first render already contains live data (no client
+ * fetch-on-mount waterfall). Redirects to /login on any auth doubt.
+ */
+export async function serverApi<T>(path: string): Promise<T> {
+  const config = shopConfig();
+  if (!config.configured) notFound();
+  const token = (await cookies()).get(config.cookieName)?.value ?? "";
+  if (!verifyToken(token, config.tokenSecret)) redirect("/login");
+  const response = await fetch(`${config.backend}/v1/shop/${path.replace(/^\//, "")}`, {
+    cache: "no-store",
+    redirect: "error",
+    signal: AbortSignal.timeout(8000),
+    headers: { Accept: "application/json", Authorization: `Bearer ${token}` },
+  });
+  if (response.status === 401) redirect("/login");
+  if (!response.ok) throw new Error("The ordering service did not answer. Please refresh.");
+  return (await response.json()) as T;
+}

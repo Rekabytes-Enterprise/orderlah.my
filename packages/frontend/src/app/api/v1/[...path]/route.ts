@@ -30,9 +30,15 @@ async function handle(request: NextRequest, context: { params: Promise<{ path: s
         body,
       },
     );
-    return new NextResponse(await upstream.text(), {
+    const text = await upstream.text();
+    // Browsing data tolerates 5s of staleness; orders and POST never cache.
+    const cacheable = request.method === "GET" && (first === "shops" || first === "products") && upstream.status === 200;
+    return new NextResponse(text, {
       status: upstream.status,
-      headers: { "Content-Type": "application/json", "Cache-Control": "no-store" },
+      headers: {
+        "Content-Type": "application/json",
+        "Cache-Control": cacheable ? "public, max-age=5, stale-while-revalidate=60" : "no-store",
+      },
     });
   } catch {
     return NextResponse.json({ error: { message: "The cafe service did not answer. Please try again." } }, { status: 502 });

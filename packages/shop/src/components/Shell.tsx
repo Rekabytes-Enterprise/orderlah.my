@@ -20,18 +20,18 @@ export const useShopUrl = () => useContext(ShopUrl);
 
 const isActive = (pathname: string, href: string) => (href === "/" ? pathname === "/" : pathname.startsWith(href));
 
-export function Shell({ children, shopUrl }: { children: React.ReactNode; shopUrl: string }) {
+export function Shell({ children, shopUrl, initialPending }: { children: React.ReactNode; shopUrl: string; initialPending: number }) {
   const pathname = usePathname();
-  const [pending, setPending] = useState(0);
+  const [pending, setPending] = useState(initialPending);
 
+  // The count starts from the server render; this only refreshes it.
   useEffect(() => {
     let stop = false;
-    const load = () =>
+    const timer = setInterval(() => {
       shopApi<Order[]>("/orders?status=pending")
         .then((list) => !stop && setPending(list.length))
         .catch(() => undefined);
-    load();
-    const timer = setInterval(load, 15000);
+    }, 15000);
     return () => {
       stop = true;
       clearInterval(timer);

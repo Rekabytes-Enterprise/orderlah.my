@@ -1,0 +1,116 @@
+"use client";
+import Link from "next/link";
+import { useEffect, useState } from "react";
+import { Check, ChefHat, CircleCheckBig, Clock, MapPin, PartyPopper, Receipt, XCircle } from "lucide-react";
+import { api } from "../lib/api";
+import { clock, rm } from "../lib/format";
+import { STATUS, STEPS } from "../lib/status";
+import type { Order } from "../lib/types";
+import { Img } from "./Img";
+import { PageHeader } from "./PageHeader";
+
+const ICONS = { pending: Receipt, preparing: ChefHat, ready: CircleCheckBig, completed: PartyPopper, cancelled: XCircle };
+
+/** First state is server-rendered; this only keeps following it until done. */
+export function OrderTracker({ initial, placed }: { initial: Order; placed: boolean }) {
+  const [order, setOrder] = useState(initial);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (order.status === "completed" || order.status === "cancelled") return;
+    let stop = false;
+    let timer: ReturnType<typeof setTimeout>;
+    async function poll() {
+      try {
+        const next = await api<Order>(`/v1/orders/${encodeURIComponent(initial.id)}`);
+        if (stop) return;
+        setOrder(next);
+        setError("");
+        if (next.status === "completed" || next.status === "cancelled") return;
+      } catch (e) {
+        if (stop) return;
+        setError(e instanceof Error ? e.message : "Could not refresh this order.");
+        return;
+      }
+      timer = setTimeout(poll, 5000);
+    }
+    timer = setTimeout(poll, 5000);
+    return () => {
+      stop = true;
+      clearTimeout(timer);
+    };
+  }, [initial.id, order.status]);
+
+  const info = STATUS[order.status];
+  const Icon = ICONS[order.status];
+  const step = STEPS.indexOf(order.status);
+  const readyBy = order.createdAt + order.prepTimeMin * 60;
+
+  return (
+    <>
+      <PageHeader title={`Order ${order.id}`} subtitle={order.shopName} back="/orders" />
+      <main className="mx-auto max-w-2xl px-4 pt-4 pb-16">
+        {placed && order.status === "pending" && (
+          <div className="mb-4 flex items-center gap-3 rounded-2xl bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-800 animate-pop">
+            <Check size={18} /> Order placed. Keep this page open to follow along.
+          </div>
+        )}
+        <section className={`relative overflow-hidden rounded-[28px] p-6 text-white shadow-float ${order.status === "cancelled" ? "bg-stone-700" : order.status === "ready" ? "bg-gradient-to-br from-emerald-500 to-teal-600" : "bg-gradient-to-br from-brand-500 to-rose-500"}`}>
+          <Icon size={120} strokeWidth={1} className="absolute -right-4 -bottom-6 text-white/15" />
+          <p className="text-sm font-semibold text-white/80">{order.type === "dine_in" ? `Dine-in · Table ${order.tableNo}` : "Self pickup"}</p>
+          <h2 className="mt-1 text-3xl font-extrabold tracking-tight">{info.headline}</h2>
+          <p className="mt-1 max-w-[80%] text-white/90">{info.detail}</p>
+          {(order.status === "pending" || order.status === "preparing") && (
+            <p className="mt-4 inline-flex items-center gap-1.5 rounded-full bg-white/20 px-3 py-1.5 text-sm font-bold">
+              <Clock size={15} /> Ready around {clock(readyBy)}
+            </p>
+          )}
+          <div className="mt-5 rounded-2xl bg-white/15 p-4 backdrop-blur">
+            <p className="text-xs font-semibold tracking-wider text-white/75 uppercase">Order code</p>
+            <p className="font-mono text-3xl font-extrabold tracking-[0.15em]">{order.id.replace("CF-", "")}</p>
+          </div>
+        </section>
+
+        {order.status !== "cancelled" && (
+          <ol className="mt-5 grid grid-cols-4 gap-2">
+            {STEPS.map((s, i) => (
+              <li key={s} className="text-center">
+                <div className={`h-1.5 rounded-full transition-colors duration-700 ${i <= step ? "bg-brand-500" : "bg-stone-200"}`} />
+                <p className={`mt-2 text-[11px] font-bold ${i <= step ? "text-ink" : "text-stone-400"}`}>{STATUS[s].label}</p>
+              </li>
+            ))}
+          </ol>
+        )}
+
+        <section className="mt-5 rounded-3xl bg-white p-5 shadow-card">
+          <Link href={`/shop/${order.shopSlug}`} className="flex items-center gap-3">
+            <Img src={order.shopLogo} alt="" className="h-12 w-12 rounded-2xl" iconSize={18} />
+            <div className="min-w-0">
+              <p className="font-extrabold">{order.shopName}</p>
+              <p className="flex items-center gap-1 truncate text-sm text-mute"><MapPin size={13} /> {order.shopAddress}</p>
+            </div>
+          </Link>
+          <ul className="mt-5 space-y-3 border-t border-line pt-4 text-sm">
+            {order.items.map((i) => (
+              <li key={i.id} className="flex gap-3">
+                <span className="w-7 font-bold text-brand-600">{i.qty}x</span>
+                <span className="flex-1">
+                  {i.name}
+                  {i.note && <span className="block text-xs text-mute">{i.note}</span>}
+                </span>
+                <span className="font-semibold">{rm(i.price * i.qty)}</span>
+              </li>
+            ))}
+          </ul>
+          {order.note && <p className="mt-4 rounded-2xl bg-canvas px-4 py-3 text-sm text-stone-600">“{order.note}”</p>}
+          <div className="mt-4 space-y-1.5 border-t border-dashed border-line pt-4 text-sm">
+            <div className="flex justify-between"><span className="text-mute">Payment</span><span className="font-semibold">Pay at counter · {order.paymentStatus === "paid" ? "Paid" : "Unpaid"}</span></div>
+            <div className="flex justify-between text-base font-extrabold"><span>Total</span><span>{rm(order.total)}</span></div>
+          </div>
+        </section>
+        <p className="mt-4 text-center text-xs text-mute">Placed at {clock(order.createdAt)} by {order.customerName}</p>
+        {error && <p className="mt-2 text-center text-xs text-rose-600">{error}</p>}
+      </main>
+    </>
+  );
+}

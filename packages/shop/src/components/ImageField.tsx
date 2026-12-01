@@ -4,7 +4,7 @@ import { ImagePlus, Loader2, Trash2 } from "lucide-react";
 import { uploadImage } from "../lib/api";
 import { Img } from "./Img";
 
-/** Upload by click or drop. Stores the returned /uploads URL. */
+/** Upload by click or drop. Stores the returned image URL (CDN or /uploads). */
 export function ImageField({ value, onChange, label, aspect = "aspect-[4/3]", hint }: { value: string | null; onChange: (url: string | null) => void; label: string; aspect?: string; hint?: string }) {
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);

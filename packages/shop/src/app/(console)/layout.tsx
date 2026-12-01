@@ -1,9 +1,12 @@
-import { requireShopPage, shopUrl } from "../../lib/shop.server";
+import { requireShopPage, serverApi, shopUrl } from "../../lib/shop.server";
+import type { Order } from "../../lib/types";
 import { Shell } from "../../components/Shell";
 
 export const dynamic = "force-dynamic";
 
 export default async function ConsoleLayout({ children }: { children: React.ReactNode }) {
   await requireShopPage();
-  return <Shell shopUrl={shopUrl()}>{children}</Shell>;
+  // The pending badge arrives with the first HTML; Shell keeps it fresh.
+  const pending = await serverApi<Order[]>("/orders?status=pending").catch(() => []);
+  return <Shell shopUrl={shopUrl()} initialPending={pending.length}>{children}</Shell>;
 }
