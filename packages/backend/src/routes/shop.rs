@@ -393,13 +393,14 @@ async fn unique_slug(conn: &mut sqlx::PgConnection, base: &str, ignore: i64) -> 
     let mut slug = base.to_owned();
     let mut n = 2;
     loop {
-        let taken =
-            sqlx::query_scalar::<_, i64>("SELECT 1 FROM shops WHERE slug = $1 AND id <> $2")
-                .bind(&slug)
-                .bind(ignore)
-                .fetch_optional(&mut *conn)
-                .await?;
-        if taken.is_none() {
+        let taken = sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS(SELECT 1 FROM shops WHERE slug = $1 AND id <> $2)",
+        )
+        .bind(&slug)
+        .bind(ignore)
+        .fetch_one(&mut *conn)
+        .await?;
+        if !taken {
             return Ok(slug);
         }
         slug = format!("{base}-{n}");
@@ -712,13 +713,14 @@ async fn check_product(
         return Err(ApiError::invalid("Choose a shop for this product"));
     }
     if let Some(c) = category_id {
-        let category_ok =
-            sqlx::query_scalar::<_, i64>("SELECT 1 FROM categories WHERE id = $1 AND shop_id = $2")
-                .bind(c)
-                .bind(shop_id)
-                .fetch_optional(&mut **tx)
-                .await?;
-        if category_ok.is_none() {
+        let category_ok = sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS(SELECT 1 FROM categories WHERE id = $1 AND shop_id = $2)",
+        )
+        .bind(c)
+        .bind(shop_id)
+        .fetch_one(&mut **tx)
+        .await?;
+        if !category_ok {
             return Err(ApiError::invalid("That category belongs to another shop"));
         }
     }
