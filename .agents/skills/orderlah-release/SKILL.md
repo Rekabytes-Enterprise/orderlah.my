@@ -150,10 +150,16 @@ creates secrets or Cloudflare hostnames.
      with no `SHOP_USERNAME` or `SHOP_PASSWORD`: sellers sign in and
      register only through Reka Bytes. Reka sign-in needs `REKA_AUTH_ISSUER`, `REKA_AUTH_CLIENT_ID`,
      `REKA_AUTH_CLIENT_SECRET` (32+) and `SHOP_CONSOLE_URL=https://shop.orderlah.my`;
-     leave all four out to keep it off. For images on the CDN also the five
+     leave all four out to keep it off. Customer sign-in on orderlah.my
+     (required to order once set) needs `REKA_WEB_ISSUER` (same issuer),
+     `REKA_WEB_CLIENT_ID=orderlah-web`, `REKA_WEB_CLIENT_SECRET` (32+) and
+     `REKA_WEB_URL=https://orderlah.my`. For images on the CDN also the five
      `R2_*` settings; see the `orderlah-r2-cdn` skill. The user puts the R2
      key and secret in the file themselves.
-   - `frontend.env`: `BACKEND_URL=http://backend:50210`.
+   - `frontend.env`: `ENV=production`, `BACKEND_URL=http://backend:50210`
+     and the same `SHOP_TOKEN_SECRET`. The customer site verifies its
+     sign-in cookie with it; without it customers can sign in but are never
+     recognised.
    - `shop.env`: `ENV=production`, the same `SHOP_TOKEN_SECRET`,
      `SHOP_URL=https://orderlah.my`.
 3. Write `compose.yaml` (mode 600):
@@ -200,6 +206,7 @@ creates secrets or Cloudflare hostnames.
 
      frontend:
        image: ghcr.io/rekabytes-enterprise/orderlah-frontend:${ORDERLAH_VERSION:?Set ORDERLAH_VERSION in .env}
+       env_file: ./frontend.env
        environment:
          BACKEND_URL: http://backend:50210
        ports:
@@ -241,3 +248,21 @@ token. Routes, set up 2026-12-01:
 | 1     | `orderlah.my`      | `http://10.0.0.1:50211`  |
 | 2     | `api.orderlah.my`  | `http://10.0.0.1:50210`  |
 | 3     | `shop.orderlah.my` | `http://10.0.0.1:50212`  |
+
+## Reka Bytes clients
+
+Two OIDC clients are registered in auth-rekabytes on `rkb` (2026-12-01), both
+confidential web clients with a secret kept only in `backend.env`:
+
+| Client id | For | Callback |
+| --- | --- | --- |
+| `orderlah` | seller console | `https://shop.orderlah.my/auth/callback` |
+| `orderlah-web` | customer site | `https://orderlah.my/auth/callback` |
+
+Registering runs `node src/register-client.ts <id> "<name>" <callback>` inside
+the auth backend container, found by image
+(`ghcr.io/rekabytes-enterprise/auth-rekabytes-backend:latest`) because Coolify
+renames it on every redeploy. Pass `OIDC_CLIENT_SECRET` through a mode-600
+`--env-file`, never on the command line. Give every `docker exec` and
+`docker compose exec` inside an `ssh rkb 'bash -s'` script `< /dev/null`, or it
+reads the rest of the script from its input.

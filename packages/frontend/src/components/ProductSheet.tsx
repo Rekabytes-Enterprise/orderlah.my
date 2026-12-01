@@ -8,8 +8,8 @@ import { useLoginRequired } from "../lib/session";
 import { Img } from "./Img";
 
 export function ProductSheet({ product, shop, onClose }: { product: Product; shop: Shop; onClose: () => void }) {
-  const { cart, add } = useCart();
-  const loginRequired = useLoginRequired();
+  const { cart, add, authRequired } = useCart();
+  const loginRequired = useLoginRequired() || authRequired;
   const [qty, setQty] = useState(1);
   const [note, setNote] = useState("");
   const [confirmSwitch, setConfirmSwitch] = useState(false);

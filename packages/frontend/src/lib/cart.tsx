@@ -1,6 +1,6 @@
 "use client";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { api } from "./api";
+import { api, ApiError } from "./api";
 
 export type CartLine = {
   key: string;
@@ -26,6 +26,7 @@ type Ctx = {
   ready: boolean;
   count: number;
   subtotal: number;
+  authRequired: boolean;
   add: (shop: { id: number; slug: string; name: string }, line: Omit<CartLine, "key">) => void;
   setQty: (key: string, qty: number) => void;
   clear: () => void;
@@ -57,20 +58,30 @@ function toServer(cart: Cart) {
 export function CartProvider({ children }: { children: React.ReactNode }) {
   const [cart, setCart] = useState<Cart>(null);
   const [ready, setReady] = useState(false);
+  // Set when the server rejects a cart call with 401: the session is missing
+  // or expired, so the UI must ask the customer to sign in.
+  const [authRequired, setAuthRequired] = useState(false);
   // Guards against a slow PUT overwriting a newer optimistic state.
   const rev = useRef(0);
 
   const load = useCallback(() => {
     api<ServerCart>("/v1/cart")
       .then((s) => setCart(toCart(s)))
-      .catch(() => setCart(null));
+      .catch((e) => {
+        if (e instanceof ApiError && e.status === 401) setAuthRequired(true);
+        setCart(null);
+      });
   }, []);
 
   useEffect(() => {
     let stop = false;
     api<ServerCart>("/v1/cart")
       .then((s) => !stop && setCart(toCart(s)))
-      .catch(() => !stop && setCart(null))
+      .catch((e) => {
+        if (stop) return;
+        if (e instanceof ApiError && e.status === 401) setAuthRequired(true);
+        setCart(null);
+      })
       .finally(() => !stop && setReady(true));
     return () => { stop = true; };
   }, []);
@@ -80,7 +91,11 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     const my = ++rev.current;
     api<ServerCart>("/v1/cart", { method: "PUT", body: toServer(next) })
       .then((s) => { if (rev.current === my) setCart(toCart(s)); })
-      .catch(() => { if (rev.current === my) load(); });
+      .catch((e) => {
+        if (rev.current !== my) return;
+        if (e instanceof ApiError && e.status === 401) setAuthRequired(true);
+        load();
+      });
   }, [load]);
 
   const add: Ctx["add"] = useCallback((shop, line) => {
@@ -121,6 +136,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     return {
       cart,
       ready,
+      authRequired,
       count: lines.reduce((n, l) => n + l.qty, 0),
       subtotal: lines.reduce((n, l) => n + l.qty * l.price, 0),
       add,
@@ -128,7 +144,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       clear,
       qtyOf: (id) => lines.filter((l) => l.productId === id).reduce((n, l) => n + l.qty, 0),
     };
-  }, [cart, ready, add, setQty, clear]);
+  }, [cart, ready, authRequired, add, setQty, clear]);
 
   return <CartContext.Provider value={value}>{children}</CartContext.Provider>;
 }
