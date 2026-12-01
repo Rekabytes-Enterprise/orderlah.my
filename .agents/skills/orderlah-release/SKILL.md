@@ -69,16 +69,17 @@ never a `50210:50210` mapping):
 
 | Service  | Port    | Public                    |
 | -------- | ------- | ------------------------- |
-| backend  | `50210` | no, for checks from rkb   |
-| frontend | `50211` | customer shop hostname    |
-| shop     | `50212` | shop console hostname     |
+| backend  | `50210` | `api.orderlah.my`         |
+| frontend | `50211` | `orderlah.my`             |
+| shop     | `50212` | `shop.orderlah.my`        |
 
 Do not use 50200 anywhere: `hitl-web` holds `0.0.0.0:50200` on `rkb`, and the
 orderlah stack left that range when the ports moved to 50210/50211/50212. When
 redeploying the first image built after the move, replace the old
 `10.0.0.1:50210:50200`-style port lines with the single values above. The
 frontend and shop reach the backend inside the compose network at
-`http://backend:50210`; the backend needs no public hostname.
+`http://backend:50210`. The public API at `api.orderlah.my` is for
+clients outside the stack.
 
 Secrets are in `.env` (`POSTGRES_PASSWORD`, `ORDERLAH_VERSION`),
 `backend.env` and `shop.env`, all mode 600. Never print them, never copy them
@@ -120,12 +121,13 @@ curl -s -o /dev/null -w '%{http_code}\n' http://10.0.0.1:50211/        # 200
 curl -s -o /dev/null -w '%{http_code}\n' http://10.0.0.1:50212/health  # 200
 ```
 
-From this machine, through Cloudflare (hostnames under "Cloudflare tunnel"):
+From this machine, through Cloudflare (routes under "Cloudflare tunnel"):
 
 ```sh
-curl -s -o /dev/null -w '%{http_code}\n' https://<customer-host>/        # 200
-curl -s -o /dev/null -w '%{http_code}\n' https://<shop-host>/health      # 200
-curl -s -o /dev/null -w '%{http_code}\n' https://<shop-host>/login       # 200
+curl -s -o /dev/null -w '%{http_code}\n' https://orderlah.my/            # 200
+curl -s -o /dev/null -w '%{http_code}\n' https://api.orderlah.my/openapi.json  # 200
+curl -s -o /dev/null -w '%{http_code}\n' https://shop.orderlah.my/health  # 200
+curl -s -o /dev/null -w '%{http_code}\n' https://shop.orderlah.my/login   # 200
 ```
 
 ## 7. Report
@@ -148,10 +150,10 @@ creates secrets or Cloudflare hostnames.
      `SHOP_TIMEZONE=Asia/Kuala_Lumpur`, `SHOP_USERNAME=<operator email from the user>`,
      `SHOP_PASSWORD=<generated>`, `SHOP_TOKEN_SECRET=<generated>`. For Reka
      sign-in also `REKA_AUTH_ISSUER`, `REKA_AUTH_CLIENT_ID`,
-     `REKA_AUTH_CLIENT_SECRET` (32+) and `SHOP_CONSOLE_URL=https://<shop-host>`;
+     `REKA_AUTH_CLIENT_SECRET` (32+) and `SHOP_CONSOLE_URL=https://shop.orderlah.my`;
      leave all four out to keep it off.
    - `shop.env`: `ENV=production`, the same `SHOP_TOKEN_SECRET`,
-     `SHOP_URL=https://<customer-host>`.
+     `SHOP_URL=https://orderlah.my`.
    - `admin-login.txt`: the operator email and password, for the user to read
      on `rkb` themselves.
 3. Write `compose.yaml` (mode 600):
@@ -159,8 +161,9 @@ creates secrets or Cloudflare hostnames.
    ```yaml
    # orderlah.my on rkb: Postgres, backend, frontend (customer) and shop (console).
    # Cloudflare tunnel public hostnames:
-   #   <customer-host> -> http://10.0.0.1:50211
-   #   <shop-host>     -> http://10.0.0.1:50212
+   #   orderlah.my      -> http://10.0.0.1:50211
+   #   api.orderlah.my  -> http://10.0.0.1:50210
+   #   shop.orderlah.my -> http://10.0.0.1:50212
    # Upgrade: set ORDERLAH_VERSION in .env, then `docker compose up -d`.
    name: orderlah
 
@@ -231,10 +234,10 @@ The tunnels on `rkb` are run from tokens and managed in the Cloudflare Zero
 Trust dashboard (Networks, Tunnels, the rkb tunnel, Public hostnames). Use
 the same tunnel that serves `api-rkb.submini.art` for Reka Gaming. Only the
 user adds or changes public hostnames there; never read or print a tunnel
-token. Routes:
+token. Routes, set up 2026-12-01:
 
-- `<customer-host>` -> `http://10.0.0.1:50211`
-- `<shop-host>` -> `http://10.0.0.1:50212`
-
-Replace `<customer-host>` and `<shop-host>` in this file once the user has
-picked them.
+| Order | Hostname           | Service                  |
+| ----- | ------------------ | ------------------------ |
+| 1     | `orderlah.my`      | `http://10.0.0.1:50211`  |
+| 2     | `api.orderlah.my`  | `http://10.0.0.1:50210`  |
+| 3     | `shop.orderlah.my` | `http://10.0.0.1:50212`  |

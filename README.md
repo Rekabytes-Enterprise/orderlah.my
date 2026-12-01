@@ -79,9 +79,9 @@ Production runs on the `rkb` server as the compose project `orderlah` in `/mnt/s
 
 | Service | Port | Public |
 | --- | --- | --- |
-| backend | `50210` | no; frontend and shop reach it at `http://backend:50210` |
-| frontend | `50211` | customer shop hostname |
-| shop | `50212` | shop console hostname |
+| backend | `50210` | `api.orderlah.my`; frontend and shop reach it at `http://backend:50210` |
+| frontend | `50211` | `orderlah.my` |
+| shop | `50212` | `shop.orderlah.my` |
 
 The services listen on these ports inside the container and publish the same
 numbers, so compose lines read `- "50210"`, not `- "50210:50210"`. The old
