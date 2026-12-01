@@ -1,11 +1,12 @@
 import { cookies } from "next/headers";
 import { NextRequest, NextResponse } from "next/server";
-import { shopConfig, readBounded, sessionSeconds, verifyToken } from "../../../../../lib/shop.server";
+import { shopConfig, readBounded, verifyToken } from "../../../../../lib/shop.server";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const RESOURCES = new Set(["session", "register", "overview", "uploads", "shops", "categories", "products", "orders"]);
+// "session" is only DELETE (sign-out); sellers sign in through /auth/start.
+const RESOURCES = new Set(["session", "overview", "uploads", "shops", "categories", "products", "orders"]);
 
 function error(status: number, message: string) {
   return NextResponse.json({ error: { message } }, { status, headers: { "Cache-Control": "no-store" } });
@@ -36,11 +37,12 @@ async function handle(request: NextRequest, context: { params: Promise<{ path: s
   }
 
   const store = await cookies();
-  const auth = (first === "session" || first === "register") && request.method === "POST";
-  const logout = first === "session" && request.method === "DELETE";
-  if (logout) return cookie(new NextResponse(null, { status: 204 }), config.cookieName, "", 0, config.production);
+  if (first === "session") {
+    if (request.method !== "DELETE") return error(404, "Not found.");
+    return cookie(new NextResponse(null, { status: 204 }), config.cookieName, "", 0, config.production);
+  }
   const token = store.get(config.cookieName)?.value ?? "";
-  if (!auth && !verifyToken(token, config.tokenSecret)) return error(401, "Your session has expired. Please sign in again.");
+  if (!verifyToken(token, config.tokenSecret)) return error(401, "Your session has expired. Please sign in again.");
 
   const upload = first === "uploads";
   let body: Uint8Array | undefined;
@@ -63,18 +65,12 @@ async function handle(request: NextRequest, context: { params: Promise<{ path: s
       signal: AbortSignal.timeout(upload ? 60_000 : 15_000),
       headers: {
         Accept: "application/json",
-        ...(auth ? {} : { Authorization: `Bearer ${token}` }),
+        Authorization: `Bearer ${token}`,
         ...(body === undefined ? {} : { "Content-Type": upload ? contentType : "application/json" }),
       },
       body: body as BodyInit | undefined,
     });
     const raw = Buffer.from(await readBounded(upstream, 4 * 1024 * 1024)).toString("utf8");
-    if (auth && upstream.ok) {
-      const value = JSON.parse(raw);
-      if (typeof value?.token !== "string" || !verifyToken(value.token, config.tokenSecret))
-        return error(502, "Backend token check failed. Make sure SHOP_TOKEN_SECRET matches in both .env files.");
-      return cookie(new NextResponse(raw, { status: upstream.status }), config.cookieName, value.token, sessionSeconds, config.production);
-    }
     return new NextResponse(upstream.status === 204 ? null : raw, {
       status: upstream.status,
       headers: { "Content-Type": "application/json", "Cache-Control": "no-store" },

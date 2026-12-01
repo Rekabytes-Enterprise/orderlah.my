@@ -147,9 +147,8 @@ creates secrets or Cloudflare hostnames.
    - `backend.env`: `ENV=production`,
      `DATABASE_URL=postgresql://orderlah:<POSTGRES_PASSWORD>@postgres:5432/orderlah?sslmode=disable`,
      `SHOP_TIMEZONE=Asia/Kuala_Lumpur`, `SHOP_TOKEN_SECRET=<generated>`,
-     and `SHOP_USERNAME=` and `SHOP_PASSWORD=` left empty: there is no
-     operator, sellers register themselves through Reka sign-in. For Reka
-     sign-in also `REKA_AUTH_ISSUER`, `REKA_AUTH_CLIENT_ID`,
+     with no `SHOP_USERNAME` or `SHOP_PASSWORD`: sellers sign in and
+     register only through Reka Bytes. Reka sign-in needs `REKA_AUTH_ISSUER`, `REKA_AUTH_CLIENT_ID`,
      `REKA_AUTH_CLIENT_SECRET` (32+) and `SHOP_CONSOLE_URL=https://shop.orderlah.my`;
      leave all four out to keep it off. For images on the CDN also the five
      `R2_*` settings; see the `orderlah-r2-cdn` skill. The user puts the R2

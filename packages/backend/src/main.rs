@@ -1,5 +1,5 @@
 use orderlah_backend::{AppState, config::Config, router, store::Store};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 #[tokio::main]
 async fn main() {
@@ -29,12 +29,19 @@ async fn run() -> Result<(), String> {
     tokio::fs::create_dir_all(&config.upload_dir)
         .await
         .map_err(|_| "Cannot create UPLOAD_DIR".to_owned())?;
-    match &config.shop {
-        None => tracing::warn!("SHOP_TOKEN_SECRET is not set; shop API is off"),
-        Some(shop) if shop.operator.is_none() => {
-            tracing::info!("SHOP_USERNAME and SHOP_PASSWORD are not set; operator sign-in is off")
-        }
-        Some(_) => {}
+    if config.shop.is_none() {
+        tracing::warn!("SHOP_TOKEN_SECRET is not set; shop API is off");
+    }
+    if config.reka.is_none() {
+        tracing::warn!("Reka Bytes sign-in is not configured; sellers cannot sign in");
+    }
+    if ["SHOP_USERNAME", "SHOP_PASSWORD"]
+        .iter()
+        .any(|name| std::env::var(name).is_ok_and(|v| !v.trim().is_empty()))
+    {
+        tracing::warn!(
+            "SHOP_USERNAME and SHOP_PASSWORD are no longer used; sellers sign in only through Reka Bytes"
+        );
     }
     match &config.r2 {
         Some(r2) => tracing::info!(bucket = r2.bucket_name(), "image uploads go to R2"),
@@ -45,7 +52,6 @@ async fn run() -> Result<(), String> {
     let state = AppState {
         config: Arc::new(config),
         store,
-        login_gate: Arc::new(Mutex::new((0, 0))),
     };
     let listener = tokio::net::TcpListener::bind(bind)
         .await

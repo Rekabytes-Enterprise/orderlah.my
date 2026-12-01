@@ -41,6 +41,20 @@ export function shopConfig() {
   };
 }
 
+/** Asks the backend whether Reka Bytes sign-in is on for this deployment. */
+export async function rekaEnabled(): Promise<boolean> {
+  try {
+    const response = await fetch(`${shopConfig().backend}/v1/shop/auth`, {
+      cache: "no-store",
+      redirect: "error",
+      signal: AbortSignal.timeout(3000),
+    });
+    return response.ok && (await response.json())?.reka === true;
+  } catch {
+    return false;
+  }
+}
+
 export function safeEqual(a: string, b: string): boolean {
   return timingSafeEqual(createHash("sha256").update(a).digest(), createHash("sha256").update(b).digest());
 }

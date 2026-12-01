@@ -3,7 +3,7 @@
   "info": {
     "title": "orderlah.my API",
     "version": "1.0.0",
-    "description": "All endpoints live under the `/v1` prefix and keep that version in the URL. `/v1/*` is the public customer API. `/v1/shop/*` is the seller API and needs a bearer token from `POST /v1/shop/session`. Prices are integers in sen (RM 1.00 = 100). Errors always come back as `{ \"error\": { \"message\": \"...\" } }`. The customer and shop Next apps proxy these routes same-origin as `/api/v1/*` and `/api/v1/shop/*`; the browser never calls the backend directly. Sellers register with email + password or sign in with a Reka Bytes account (OIDC authorization code + PKCE); the optional platform operator uses the same email/password form."
+    "description": "All endpoints live under the `/v1` prefix and keep that version in the URL. `/v1/*` is the public customer API. `/v1/shop/*` is the seller API and needs a bearer token from the Reka Bytes sign-in (`POST /v1/shop/auth/callback`). Prices are integers in sen (RM 1.00 = 100). Errors always come back as `{ \"error\": { \"message\": \"...\" } }`. The customer and shop Next apps proxy these routes same-origin as `/api/v1/*` and `/api/v1/shop/*`; the browser never calls the backend directly. Sellers sign in and register only with a Reka Bytes account (OIDC authorization code + PKCE); there is no password sign-in."
   },
   "servers": [
     {
@@ -23,7 +23,7 @@
     },
     {
       "name": "shop",
-      "description": "Seller console endpoints. Bearer token required; sellers only see their own shops and everything under them, the platform operator (token sellerId 0) sees all."
+      "description": "Seller console endpoints. Bearer token required; sellers only see their own shops and everything under them."
     },
     {
       "name": "meta",
@@ -552,74 +552,6 @@
       }
     },
     "/v1/shop/session": {
-      "post": {
-        "tags": [
-          "shop"
-        ],
-        "summary": "Sign in with email",
-        "description": "Accepts the platform operator (SHOP_USERNAME / SHOP_PASSWORD, token sellerId 0, sees every shop) or a seller account created via /v1/shop/register or a previous Reka Bytes sign-in with a password. Sellers can also use the Reka Bytes OIDC flow below. Ten attempts per minute across the service; wrong credentials answer after a 400 ms delay. The token is a bearer credential for every other /v1/shop endpoint and lasts 8 hours.",
-        "operationId": "shopLogin",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/LoginInput"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Token issued.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "token": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "token"
-                  ]
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Wrong email or password.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Operator credentials are not configured; the whole /v1/shop tree is off.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Too many sign-in attempts.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      },
       "get": {
         "tags": [
           "shop"
@@ -646,7 +578,7 @@
                     "sellerId": {
                       "type": "integer",
                       "format": "int64",
-                      "description": "0 for the platform operator."
+                      "description": "The signed-in seller's id."
                     }
                   },
                   "required": [
@@ -659,80 +591,6 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
-          }
-        }
-      }
-    },
-    "/v1/shop/register": {
-      "post": {
-        "tags": [
-          "shop"
-        ],
-        "summary": "Create a seller account",
-        "description": "Email + password registration, next to Reka Bytes sign-in. Passwords are stored as PBKDF2-HMAC-SHA256 (100,000 iterations, random 16-byte salt). The response issues the seller's session token straight away; the shop app stores it in its httpOnly cookie. Sellers own at most 2 shops.",
-        "operationId": "shopRegister",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/RegisterInput"
-              }
-            }
-          }
-        },
-        "responses": {
-          "201": {
-            "description": "Account created.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "token": {
-                      "type": "string"
-                    },
-                    "seller": {
-                      "type": "object",
-                      "properties": {
-                        "id": {
-                          "type": "integer",
-                          "format": "int64"
-                        },
-                        "name": {
-                          "type": "string"
-                        },
-                        "email": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "id",
-                        "name",
-                        "email"
-                      ]
-                    }
-                  },
-                  "required": [
-                    "token",
-                    "seller"
-                  ]
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/Invalid"
-          },
-          "409": {
-            "description": "Email already registered.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
           }
         }
       }
@@ -874,7 +732,7 @@
           "shop"
         ],
         "summary": "Create a shop",
-        "description": "The slug is generated from the name when omitted and made unique with a numeric suffix. Sellers own at most 2 shops; the platform operator is exempt.",
+        "description": "The slug is generated from the name when omitted and made unique with a numeric suffix. Sellers own at most 2 shops.",
         "security": [
           {
             "ShopToken": []
@@ -1529,7 +1387,7 @@
       "ShopToken": {
         "type": "http",
         "scheme": "bearer",
-        "description": "The token from POST /v1/shop/session. HS256-signed, 8-hour lifetime, sent as `Authorization: Bearer <token>`. The shop Next app stores it in an httpOnly cookie and attaches it server-side."
+        "description": "The token from POST /v1/shop/auth/callback. HS256-signed, 8-hour lifetime, sent as `Authorization: Bearer <token>`. The shop Next app stores it in an httpOnly cookie and attaches it server-side."
       }
     },
     "parameters": {
@@ -1672,7 +1530,7 @@
               "null"
             ],
             "format": "int64",
-            "description": "Owning seller; null means the platform operator."
+            "description": "Owning seller; null for shops created before seller accounts."
           },
           "productCount": {
             "type": [
@@ -2029,23 +1887,6 @@
           "items"
         ]
       },
-      "LoginInput": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "email": {
-            "type": "string"
-          },
-          "password": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "email",
-          "password"
-        ],
-        "description": "Operator credentials only; sellers use the Reka Bytes OIDC flow."
-      },
       "ShopInput": {
         "type": "object",
         "additionalProperties": false,
@@ -2335,31 +2176,6 @@
         "required": [
           "code",
           "state"
-        ]
-      },
-      "RegisterInput": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "name": {
-            "type": "string",
-            "maxLength": 80
-          },
-          "email": {
-            "type": "string",
-            "format": "email",
-            "maxLength": 254
-          },
-          "password": {
-            "type": "string",
-            "minLength": 8,
-            "maxLength": 200
-          }
-        },
-        "required": [
-          "name",
-          "email",
-          "password"
         ]
       }
     }

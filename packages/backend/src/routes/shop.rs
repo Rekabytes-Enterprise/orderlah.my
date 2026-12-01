@@ -19,11 +19,12 @@ use crate::{
 
 const MAX_UPLOAD_BYTES: usize = 5 * 1024 * 1024;
 
-/// Sellers may run at most this many shops; the platform operator (sid 0) is exempt.
+/// Sellers may run at most this many shops; seller id 0 is exempt.
 pub const MAX_SHOPS_PER_SELLER: i64 = 2;
 
-/// Identity attached by `require_shop`. `0` is the platform operator
-/// (SHOP_USERNAME) and sees every shop; registered sellers see only their own.
+/// Identity attached by `require_shop`: the seller id from the session token.
+/// Sellers see only their own shops. Id 0 would see every shop, but no sign-in
+/// path issues it since sellers sign in only through Reka Bytes.
 #[derive(Clone, Copy)]
 pub struct SellerAuth(pub i64);
 
@@ -73,9 +74,8 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route("/orders", get(list_orders))
         .route("/orders/{id}", patch(update_order))
         .route_layer(middleware::from_fn_with_state(state.clone(), require_shop));
+    // Sellers sign in and register only through Reka Bytes (OIDC).
     Router::new()
-        .route("/session", post(login))
-        .route("/register", post(register))
         .merge(super::reka::router())
         .merge(protected)
         .route_layer(middleware::from_fn_with_state(state, shop_enabled))
@@ -110,142 +110,6 @@ async fn require_shop(State(state): State<AppState>, mut request: Request, next:
         }
         None => axum::response::IntoResponse::into_response(ApiError::unauthorized()),
     }
-}
-
-// ---------------------------------------------------------------- accounts
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct LoginInput {
-    email: String,
-    password: String,
-}
-
-async fn login(
-    State(state): State<AppState>,
-    Json(input): Json<LoginInput>,
-) -> ApiResult<Json<Value>> {
-    let shop = state
-        .config
-        .shop
-        .as_ref()
-        .ok_or(ApiError::not_found("Not found"))?;
-    {
-        // Ten attempts per minute across the whole service.
-        let mut gate = state.login_gate.lock().expect("login gate");
-        let minute = now() / 60;
-        if gate.0 != minute {
-            *gate = (minute, 0);
-        }
-        gate.1 += 1;
-        if gate.1 > 10 {
-            return Err(ApiError::new(
-                StatusCode::TOO_MANY_REQUESTS,
-                "Too many sign-in attempts. Wait a minute and try again.",
-            ));
-        }
-    }
-    let email = input.email.trim().to_lowercase();
-    // Platform operator first, when configured: never touches the database.
-    let operator_ok = shop.operator.as_ref().is_some_and(|op| {
-        auth::safe_equal(&email, &op.username.to_lowercase())
-            && auth::safe_equal(&input.password, &op.password)
-    });
-    if operator_ok {
-        return Ok(Json(
-            json!({ "token": auth::issue(&shop.token_secret, now(), 0) }),
-        ));
-    }
-    // Then a registered seller account.
-    let seller = sqlx::query(
-        "SELECT id, password_hash FROM sellers WHERE email = $1 AND password_hash IS NOT NULL",
-    )
-    .bind(&email)
-    .fetch_optional(state.store.pool())
-    .await?;
-    let hashed = input.password;
-    let seller_ok = match &seller {
-        Some(row) => {
-            let stored: String = row.get("password_hash");
-            tokio::task::spawn_blocking(move || auth::verify_password(&hashed, &stored))
-                .await
-                .unwrap_or(false)
-        }
-        None => false,
-    };
-    if !seller_ok {
-        tokio::time::sleep(std::time::Duration::from_millis(400)).await;
-        return Err(ApiError::new(
-            StatusCode::UNAUTHORIZED,
-            "Wrong email or password",
-        ));
-    }
-    let sid: i64 = seller.expect("checked above").get("id");
-    Ok(Json(
-        json!({ "token": auth::issue(&shop.token_secret, now(), sid) }),
-    ))
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct RegisterInput {
-    name: String,
-    email: String,
-    password: String,
-}
-
-/// Email + password seller registration, alongside Reka Bytes sign-in.
-async fn register(
-    State(state): State<AppState>,
-    Json(input): Json<RegisterInput>,
-) -> ApiResult<(StatusCode, Json<Value>)> {
-    let admin = state
-        .config
-        .shop
-        .as_ref()
-        .ok_or(ApiError::not_found("Not found"))?;
-    let name = models::text(&input.name, "Name", 80, true)?;
-    let email = models::text(&input.email, "Email", 254, true)?.to_lowercase();
-    if email.len() < 5 || !email.contains('@') || !email.contains('.') {
-        return Err(ApiError::invalid(
-            "That does not look like an email address",
-        ));
-    }
-    let password = models::text(&input.password, "Password", 200, true)?;
-    if password.chars().count() < 8 {
-        return Err(ApiError::invalid("Password must be 8 characters or more"));
-    }
-    let hashed = tokio::task::spawn_blocking(move || auth::hash_password(&password))
-        .await
-        .map_err(|_| ApiError::storage())?;
-    let row = sqlx::query(
-        "INSERT INTO sellers (email, name, password_hash) VALUES ($1, $2, $3) \
-         RETURNING id, email, name",
-    )
-    .bind(&email)
-    .bind(&name)
-    .bind(&hashed)
-    .fetch_optional(state.store.pool())
-    .await
-    .map_err(|error| {
-        let db = error.as_database_error();
-        if db.is_some_and(|e| e.code().as_deref() == Some("23505")) {
-            ApiError::conflict("That email already has an account")
-        } else {
-            tracing::error!(%error, "seller insert failed");
-            ApiError::storage()
-        }
-    })?
-    .ok_or_else(ApiError::storage)?;
-    let sid: i64 = row.get("id");
-    tracing::info!(seller = sid, "seller registered");
-    Ok((
-        StatusCode::CREATED,
-        Json(json!({
-            "token": auth::issue(&admin.token_secret, now(), sid),
-            "seller": { "id": sid, "name": row.get::<String, _>("name"), "email": row.get::<String, _>("email") },
-        })),
-    ))
 }
 
 async fn overview(

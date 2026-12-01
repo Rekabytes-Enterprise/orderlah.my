@@ -1,33 +1,37 @@
-"use client";
-import { useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { Loader2 } from "lucide-react";
-import { shopApi } from "../lib/api";
 import { Logo } from "./Logo";
 
-export function LoginForm({ reka }: { reka: boolean }) {
-  const router = useRouter();
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState("");
+const NOTICES: Record<string, string> = {
+  failed: "Reka Bytes sign-in did not finish. Please try again.",
+  down: "The sign-in service is not answering. Please try again in a moment.",
+};
 
-  async function login(event: React.FormEvent) {
-    event.preventDefault();
-    setBusy(true);
-    setNotice("");
-    try {
-      await shopApi("/session", "POST", { email, password });
-      router.replace("/");
-      router.refresh();
-    } catch (error) {
-      setNotice(error instanceof Error ? error.message : "Sign-in failed.");
-      setPassword("");
-      setBusy(false);
-    }
-  }
+const COPY = {
+  login: {
+    title: "Seller sign in",
+    lead: "Run your shops on orderlah.my.",
+    button: "Continue with Reka Bytes",
+    switchText: "New here?",
+    switchLink: "Create a seller account",
+    switchHref: "/register",
+  },
+  register: {
+    title: "Become a seller",
+    lead: "Open your shop on orderlah.my with your Reka Bytes account.",
+    button: "Sign up with Reka Bytes",
+    switchText: "Already selling?",
+    switchLink: "Sign in",
+    switchHref: "/login",
+  },
+};
 
+/**
+ * Seller sign-in and sign-up. Both go through Reka Bytes, where the seller
+ * picks Google, GitHub or email; the first sign-in creates the seller account.
+ */
+export function LoginForm({ mode, reka, notice }: { mode: "login" | "register"; reka: boolean; notice?: string }) {
+  const copy = COPY[mode];
+  const message = notice ? NOTICES[notice] : undefined;
   return (
     <main className="grid min-h-dvh lg:grid-cols-2">
       <section className="relative hidden overflow-hidden bg-ink p-12 text-white lg:flex lg:flex-col lg:justify-between">
@@ -42,30 +46,23 @@ export function LoginForm({ reka }: { reka: boolean }) {
       <section className="flex items-center justify-center px-6 py-12">
         <div className="w-full max-w-sm">
           <div className="lg:hidden"><Logo suffix="shop" /></div>
-          <h1 className="mt-8 text-2xl font-extrabold tracking-tight lg:mt-0">Seller sign in</h1>
-          <p className="mt-1 text-sm text-mute">Run your shops on orderlah.my.</p>
-          {reka && (
+          <h1 className="mt-8 text-2xl font-extrabold tracking-tight lg:mt-0">{copy.title}</h1>
+          <p className="mt-1 text-sm text-mute">{copy.lead}</p>
+          {message && <p role="alert" className="mt-6 rounded-xl bg-rose-50 px-3 py-2.5 text-sm font-medium text-rose-700">{message}</p>}
+          {reka ? (
             <>
               <a href="/auth/start" className="btn-primary mt-8 flex w-full items-center justify-center gap-2 py-3">
-                Continue with Reka Bytes
+                {copy.button}
               </a>
-              <p className="mt-5 flex items-center gap-3 text-xs font-semibold uppercase tracking-wide text-mute">
-                <span className="h-px flex-1 bg-line" /> or use email <span className="h-px flex-1 bg-line" />
-              </p>
+              <p className="mt-3 text-center text-xs text-mute">Use Google, GitHub or email on the Reka Bytes page.</p>
             </>
+          ) : (
+            <p role="alert" className="mt-8 rounded-xl bg-amber-50 px-3 py-2.5 text-sm font-medium text-amber-800">
+              Seller sign-in is not available right now. Please try again later.
+            </p>
           )}
-          <form onSubmit={login} className="mt-6">
-            <label className="label" htmlFor="email">Email</label>
-            <input id="email" type="email" className="input" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} maxLength={254} required />
-            <label className="label mt-4" htmlFor="password">Password</label>
-            <input id="password" className="input" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} maxLength={200} required />
-            {notice && <p role="alert" className="mt-4 rounded-xl bg-rose-50 px-3 py-2.5 text-sm font-medium text-rose-700">{notice}</p>}
-            <button disabled={busy} className="btn-primary mt-6 w-full py-3">
-              {busy && <Loader2 size={16} className="animate-spin" />} {busy ? "Signing in…" : "Sign in"}
-            </button>
-          </form>
-          <p className="mt-5 text-center text-sm text-mute">
-            New here? <Link href="/register" className="font-bold text-brand-600 hover:underline">Create a seller account</Link>
+          <p className="mt-6 text-center text-sm text-mute">
+            {copy.switchText} <Link href={copy.switchHref} className="font-bold text-brand-600 hover:underline">{copy.switchLink}</Link>
           </p>
           <p className="mt-2 text-center text-xs text-mute">Sessions last 8 hours.</p>
         </div>

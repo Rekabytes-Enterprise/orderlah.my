@@ -1,21 +1,14 @@
 use openidconnect::{ClientId, ClientSecret, IssuerUrl, RedirectUrl};
 use std::{env, net::SocketAddr, path::PathBuf};
 
-/// Platform operator account (SHOP_USERNAME / SHOP_PASSWORD). Optional:
-/// sellers register through Reka Bytes sign-in and are never the operator.
-pub struct Operator {
-    pub username: String,
-    pub password: String,
-}
-
+/// Seller console sessions. Sellers sign in and register only through
+/// Reka Bytes; there is no password or operator account.
 pub struct Shop {
-    /// None turns the operator password form off; sellers still sign in.
-    pub operator: Option<Operator>,
     pub token_secret: String,
 }
 
 /// Reka Bytes OIDC settings (rekabytes-auth), same contract as Rooxcode's
-/// AccountLogin. None turns Reka sign-in off; the operator password stays.
+/// AccountLogin. None turns Reka sign-in off, and then nobody can sign in.
 pub struct Reka {
     pub issuer: IssuerUrl,
     pub client_id: ClientId,
@@ -68,31 +61,14 @@ impl Config {
             "" => "Asia/Kuala_Lumpur".to_owned(),
             v => v.to_owned(),
         };
-        let (username, password, token_secret) = (
-            var("SHOP_USERNAME"),
-            var("SHOP_PASSWORD"),
-            var("SHOP_TOKEN_SECRET"),
-        );
+        let token_secret = var("SHOP_TOKEN_SECRET");
         let shop = if token_secret.is_empty() {
             None
         } else {
             if production && token_secret.len() < 32 {
                 return Err("Production needs a SHOP_TOKEN_SECRET of 32+ characters".into());
             }
-            let operator = match (username.is_empty(), password.is_empty()) {
-                (true, true) => None,
-                (false, false) => {
-                    if production && password.len() < 8 {
-                        return Err("Production needs a SHOP_PASSWORD of 8+ characters".into());
-                    }
-                    Some(Operator { username, password })
-                }
-                _ => return Err("Set SHOP_USERNAME and SHOP_PASSWORD together, or neither".into()),
-            };
-            Some(Shop {
-                operator,
-                token_secret,
-            })
+            Some(Shop { token_secret })
         };
         let reka = {
             let issuer = var("REKA_AUTH_ISSUER");
