@@ -1,13 +1,17 @@
-import { notFound } from "next/navigation";
+import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
 import { LoginForm } from "../../components/LoginForm";
-import { shopConfig } from "../../lib/shop.server";
+import { shopConfig, verifyToken } from "../../lib/shop.server";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Sign in" };
 
 export default async function Page() {
   const config = shopConfig();
-  if (!config.configured) notFound();
+  if (!config.configured) redirect("/");
+  // Already signed in? Straight to the console.
+  const token = (await cookies()).get(config.cookieName)?.value ?? "";
+  if (verifyToken(token, config.tokenSecret)) redirect("/");
   // Ask the backend whether Reka Bytes sign-in is enabled for this deployment.
   let reka = false;
   try {
@@ -18,7 +22,7 @@ export default async function Page() {
     });
     if (response.ok) reka = (await response.json())?.reka === true;
   } catch {
-    // Backend down: the form below still renders.
+    // Backend down: the email form below still works.
   }
   return <LoginForm reka={reka} />;
 }

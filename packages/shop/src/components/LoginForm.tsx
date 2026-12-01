@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Loader2 } from "lucide-react";
 import { shopApi } from "../lib/api";
@@ -42,30 +43,31 @@ export function LoginForm({ reka }: { reka: boolean }) {
         <div className="w-full max-w-sm">
           <div className="lg:hidden"><Logo suffix="shop" /></div>
           <h1 className="mt-8 text-2xl font-extrabold tracking-tight lg:mt-0">Seller sign in</h1>
-          <p className="mt-1 text-sm text-mute">Use your Reka Bytes account — Google or GitHub.</p>
-          {reka ? (
-            <a href="/auth/start" className="btn-primary mt-8 flex w-full items-center justify-center gap-2 py-3">
-              Continue with Reka Bytes
-            </a>
-          ) : (
-            <p className="mt-8 rounded-xl bg-amber-50 px-3 py-2.5 text-sm font-medium text-amber-700">
-              Reka Bytes sign-in is not configured on this server yet.
-            </p>
+          <p className="mt-1 text-sm text-mute">Run your shops on orderlah.my.</p>
+          {reka && (
+            <>
+              <a href="/auth/start" className="btn-primary mt-8 flex w-full items-center justify-center gap-2 py-3">
+                Continue with Reka Bytes
+              </a>
+              <p className="mt-5 flex items-center gap-3 text-xs font-semibold uppercase tracking-wide text-mute">
+                <span className="h-px flex-1 bg-line" /> or use email <span className="h-px flex-1 bg-line" />
+              </p>
+            </>
           )}
-          <details className="group mt-8 rounded-2xl border border-line bg-white p-4">
-            <summary className="cursor-pointer list-none text-sm font-bold text-mute">Platform operator sign in</summary>
-            <form onSubmit={login} className="mt-4">
-              <label className="label" htmlFor="email">Email</label>
-              <input id="email" type="email" className="input" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} maxLength={254} required />
-              <label className="label mt-4" htmlFor="password">Password</label>
-              <input id="password" className="input" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} maxLength={200} required />
-              {notice && <p role="alert" className="mt-4 rounded-xl bg-rose-50 px-3 py-2.5 text-sm font-medium text-rose-700">{notice}</p>}
-              <button disabled={busy} className="btn-primary mt-6 w-full py-3">
-                {busy && <Loader2 size={16} className="animate-spin" />} {busy ? "Signing in…" : "Sign in"}
-              </button>
-            </form>
-          </details>
-          <p className="mt-4 text-center text-xs text-mute">Sessions last 8 hours.</p>
+          <form onSubmit={login} className="mt-6">
+            <label className="label" htmlFor="email">Email</label>
+            <input id="email" type="email" className="input" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} maxLength={254} required />
+            <label className="label mt-4" htmlFor="password">Password</label>
+            <input id="password" className="input" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} maxLength={200} required />
+            {notice && <p role="alert" className="mt-4 rounded-xl bg-rose-50 px-3 py-2.5 text-sm font-medium text-rose-700">{notice}</p>}
+            <button disabled={busy} className="btn-primary mt-6 w-full py-3">
+              {busy && <Loader2 size={16} className="animate-spin" />} {busy ? "Signing in…" : "Sign in"}
+            </button>
+          </form>
+          <p className="mt-5 text-center text-sm text-mute">
+            New here? <Link href="/register" className="font-bold text-brand-600 hover:underline">Create a seller account</Link>
+          </p>
+          <p className="mt-2 text-center text-xs text-mute">Sessions last 8 hours.</p>
         </div>
       </section>
     </main>

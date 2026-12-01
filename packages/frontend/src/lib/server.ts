@@ -2,7 +2,9 @@ import "server-only";
 import type { Product, Shop, ShopDetail } from "./types";
 
 export function backendOrigin(): string {
-  const value = new URL(process.env.BACKEND_URL || "http://127.0.0.1:50210");
+  const raw = process.env.BACKEND_URL?.trim();
+  if (!raw) throw new Error("BACKEND_URL is not set.");
+  const value = new URL(raw);
   if (!["http:", "https:"].includes(value.protocol)) throw new Error("BACKEND_URL must be an HTTP(S) origin.");
   return value.origin;
 }

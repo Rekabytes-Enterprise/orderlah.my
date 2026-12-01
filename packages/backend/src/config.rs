@@ -48,7 +48,7 @@ impl Config {
             _ => return Err("ENV must be development or production".into()),
         };
         let bind = match var("BIND_ADDR").as_str() {
-            "" => "127.0.0.1:50210".to_owned(),
+            "" => return Err("BIND_ADDR is not set".into()),
             v => v.to_owned(),
         }
         .parse()

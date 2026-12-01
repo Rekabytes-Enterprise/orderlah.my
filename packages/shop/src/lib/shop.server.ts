@@ -9,18 +9,31 @@ function record(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+/** Reads a required http(s) origin from the environment. No local fallback. */
+function originFrom(name: string): URL {
+  const raw = process.env[name]?.trim();
+  if (!raw) throw new Error(`${name} is not set.`);
+  const url = new URL(raw);
+  if (!["http:", "https:"].includes(url.protocol) || url.username || url.password || url.pathname !== "/")
+    throw new Error(`${name} must be an HTTP(S) origin without credentials.`);
+  return url;
+}
+
+export const backendOrigin = () => originFrom("BACKEND_URL").origin;
+
+/** Public customer shop address, for the "View shop" links. */
+export const shopUrl = () => originFrom("SHOP_URL").origin;
+
 export function shopConfig() {
   const environment = process.env.ENV ?? "development";
   if (environment !== "development" && environment !== "production") throw new Error("ENV must be development or production.");
   const production = environment === "production";
   const tokenSecret = process.env.SHOP_TOKEN_SECRET ?? "";
-  const backend = new URL(process.env.BACKEND_URL || "http://127.0.0.1:50210");
-  if (!["http:", "https:"].includes(backend.protocol) || backend.username || backend.password || backend.pathname !== "/")
-    throw new Error("BACKEND_URL must be an HTTP(S) origin without credentials.");
+  const backend = backendOrigin();
   if (production && tokenSecret.length < 32)
     throw new Error("Production shop sign-in requires SHOP_TOKEN_SECRET of 32+ characters.");
   return {
-    backend: backend.origin,
+    backend,
     tokenSecret,
     configured: tokenSecret !== "",
     production,
@@ -59,7 +72,7 @@ export async function requireShopPage(): Promise<void> {
   const config = shopConfig();
   if (!config.configured) notFound();
   const token = (await cookies()).get(config.cookieName)?.value ?? "";
-  if (!verifyToken(token, config.tokenSecret)) redirect("/signed-out");
+  if (!verifyToken(token, config.tokenSecret)) redirect("/login");
 }
 
 export async function readBounded(source: Request | Response, maximum: number): Promise<Uint8Array> {

@@ -1,5 +1,5 @@
-// Brewly service worker: app shell offline, fast repeat visits, never caches the API.
-const VERSION = "brewly-v1";
+// orderlah.my service worker: app shell offline, fast repeat visits, never caches the API.
+const VERSION = "orderlah-web-v1";
 const STATIC = `${VERSION}-static`;
 const PAGES = `${VERSION}-pages`;
 const IMAGES = `${VERSION}-images`;

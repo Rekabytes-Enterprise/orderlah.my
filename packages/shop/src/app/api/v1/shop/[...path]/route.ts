@@ -5,7 +5,7 @@ import { shopConfig, readBounded, sessionSeconds, verifyToken } from "../../../.
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const RESOURCES = new Set(["session", "overview", "uploads", "shops", "categories", "products", "orders"]);
+const RESOURCES = new Set(["session", "register", "overview", "uploads", "shops", "categories", "products", "orders"]);
 
 function error(status: number, message: string) {
   return NextResponse.json({ error: { message } }, { status, headers: { "Cache-Control": "no-store" } });
@@ -36,7 +36,7 @@ async function handle(request: NextRequest, context: { params: Promise<{ path: s
   }
 
   const store = await cookies();
-  const auth = first === "session" && request.method === "POST";
+  const auth = (first === "session" || first === "register") && request.method === "POST";
   const logout = first === "session" && request.method === "DELETE";
   if (logout) return cookie(new NextResponse(null, { status: 204 }), config.cookieName, "", 0, config.production);
   const token = store.get(config.cookieName)?.value ?? "";

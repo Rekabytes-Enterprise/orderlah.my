@@ -75,6 +75,7 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route_layer(middleware::from_fn_with_state(state.clone(), require_shop));
     Router::new()
         .route("/session", post(login))
+        .route("/register", post(register))
         .merge(super::reka::router())
         .merge(protected)
         .route_layer(middleware::from_fn_with_state(state, shop_enabled))
@@ -145,22 +146,105 @@ async fn login(
         }
     }
     let email = input.email.trim().to_lowercase();
-    // Sellers sign in through Reka Bytes (/v1/shop/auth); this form is the
-    // platform operator fallback from SHOP_USERNAME / SHOP_PASSWORD.
-    // With no operator configured, every attempt fails the same way.
+    // Platform operator first, when configured: never touches the database.
     let operator_ok = shop.operator.as_ref().is_some_and(|op| {
         auth::safe_equal(&email, &op.username.to_lowercase())
             && auth::safe_equal(&input.password, &op.password)
     });
-    if !operator_ok {
+    if operator_ok {
+        return Ok(Json(
+            json!({ "token": auth::issue(&shop.token_secret, now(), 0) }),
+        ));
+    }
+    // Then a registered seller account.
+    let seller = sqlx::query(
+        "SELECT id, password_hash FROM sellers WHERE email = $1 AND password_hash IS NOT NULL",
+    )
+    .bind(&email)
+    .fetch_optional(state.store.pool())
+    .await?;
+    let hashed = input.password;
+    let seller_ok = match &seller {
+        Some(row) => {
+            let stored: String = row.get("password_hash");
+            tokio::task::spawn_blocking(move || auth::verify_password(&hashed, &stored))
+                .await
+                .unwrap_or(false)
+        }
+        None => false,
+    };
+    if !seller_ok {
         tokio::time::sleep(std::time::Duration::from_millis(400)).await;
         return Err(ApiError::new(
             StatusCode::UNAUTHORIZED,
             "Wrong email or password",
         ));
     }
+    let sid: i64 = seller.expect("checked above").get("id");
     Ok(Json(
-        json!({ "token": auth::issue(&shop.token_secret, now(), 0) }),
+        json!({ "token": auth::issue(&shop.token_secret, now(), sid) }),
+    ))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RegisterInput {
+    name: String,
+    email: String,
+    password: String,
+}
+
+/// Email + password seller registration, alongside Reka Bytes sign-in.
+async fn register(
+    State(state): State<AppState>,
+    Json(input): Json<RegisterInput>,
+) -> ApiResult<(StatusCode, Json<Value>)> {
+    let admin = state
+        .config
+        .shop
+        .as_ref()
+        .ok_or(ApiError::not_found("Not found"))?;
+    let name = models::text(&input.name, "Name", 80, true)?;
+    let email = models::text(&input.email, "Email", 254, true)?.to_lowercase();
+    if email.len() < 5 || !email.contains('@') || !email.contains('.') {
+        return Err(ApiError::invalid(
+            "That does not look like an email address",
+        ));
+    }
+    let password = models::text(&input.password, "Password", 200, true)?;
+    if password.chars().count() < 8 {
+        return Err(ApiError::invalid("Password must be 8 characters or more"));
+    }
+    let hashed = tokio::task::spawn_blocking(move || auth::hash_password(&password))
+        .await
+        .map_err(|_| ApiError::storage())?;
+    let row = sqlx::query(
+        "INSERT INTO sellers (email, name, password_hash) VALUES ($1, $2, $3) \
+         RETURNING id, email, name",
+    )
+    .bind(&email)
+    .bind(&name)
+    .bind(&hashed)
+    .fetch_optional(state.store.pool())
+    .await
+    .map_err(|error| {
+        let db = error.as_database_error();
+        if db.is_some_and(|e| e.code().as_deref() == Some("23505")) {
+            ApiError::conflict("That email already has an account")
+        } else {
+            tracing::error!(%error, "seller insert failed");
+            ApiError::storage()
+        }
+    })?
+    .ok_or_else(ApiError::storage)?;
+    let sid: i64 = row.get("id");
+    tracing::info!(seller = sid, "seller registered");
+    Ok((
+        StatusCode::CREATED,
+        Json(json!({
+            "token": auth::issue(&admin.token_secret, now(), sid),
+            "seller": { "id": sid, "name": row.get::<String, _>("name"), "email": row.get::<String, _>("email") },
+        })),
     ))
 }
 

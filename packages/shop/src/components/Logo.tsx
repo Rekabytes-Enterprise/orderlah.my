@@ -8,7 +8,7 @@ export function Logo({ light = false, suffix }: { light?: boolean; suffix?: stri
           <path d="M8.5 3.5c0 1 .8 1.3.8 2.3M12 3.5c0 1 .8 1.3.8 2.3" />
         </svg>
       </span>
-      <span className={`text-lg font-extrabold tracking-tight ${light ? "text-white" : "text-ink"}`}>brewly{suffix && <span className="ml-1.5 rounded-md bg-brand-50 px-1.5 py-0.5 align-middle text-[11px] font-bold tracking-wide text-brand-600 uppercase">{suffix}</span>}</span>
+      <span className={`text-lg font-extrabold tracking-tight ${light ? "text-white" : "text-ink"}`}>orderlah<span className="text-brand-500">.my</span>{suffix && <span className="ml-1.5 rounded-md bg-brand-50 px-1.5 py-0.5 align-middle text-[11px] font-bold tracking-wide text-brand-600 uppercase">{suffix}</span>}</span>
     </span>
   );
 }

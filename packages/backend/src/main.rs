@@ -4,10 +4,11 @@ use std::sync::{Arc, Mutex};
 #[tokio::main]
 async fn main() {
     if std::env::args().nth(1).as_deref() == Some("healthcheck") {
-        let ok = std::net::TcpStream::connect(
-            std::env::var("BIND_ADDR").unwrap_or_else(|_| "127.0.0.1:50210".into()),
-        )
-        .is_ok();
+        // BIND_ADDR is required; without it the check fails instead of guessing.
+        let ok = std::env::var("BIND_ADDR")
+            .ok()
+            .filter(|addr| !addr.trim().is_empty())
+            .is_some_and(|addr| std::net::TcpStream::connect(addr.trim()).is_ok());
         std::process::exit(if ok { 0 } else { 1 });
     }
     let _ = dotenvy::dotenv();

@@ -8,7 +8,7 @@ export function Logo({ light = false }: { light?: boolean }) {
           <path d="M8.5 3.5c0 1 .8 1.3.8 2.3M12 3.5c0 1 .8 1.3.8 2.3" />
         </svg>
       </span>
-      <span className={`text-lg font-extrabold tracking-tight ${light ? "text-white" : "text-ink"}`}>brewly</span>
+      <span className={`text-lg font-extrabold tracking-tight ${light ? "text-white" : "text-ink"}`}>orderlah<span className="text-brand-500">.my</span></span>
     </span>
   );
 }

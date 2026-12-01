@@ -14,7 +14,8 @@ const NAV = [
   { href: "/shops", label: "Shops", icon: Store },
 ];
 
-const ShopUrl = createContext("http://localhost:50211");
+// Always provided by the console layout from SHOP_URL.
+const ShopUrl = createContext("");
 export const useShopUrl = () => useContext(ShopUrl);
 
 const isActive = (pathname: string, href: string) => (href === "/" ? pathname === "/" : pathname.startsWith(href));
@@ -39,7 +40,7 @@ export function Shell({ children, shopUrl }: { children: React.ReactNode; shopUr
 
   async function signOut() {
     await shopApi("/session", "DELETE").catch(() => undefined);
-    window.location.assign("/signed-out");
+    window.location.assign("/login");
   }
 
   const badge = (href: string) =>

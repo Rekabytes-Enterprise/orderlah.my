@@ -3,7 +3,7 @@
   "info": {
     "title": "orderlah.my API",
     "version": "1.0.0",
-    "description": "All endpoints live under the `/v1` prefix and keep that version in the URL. `/v1/*` is the public customer API. `/v1/shop/*` is the seller API and needs a bearer token from `POST /v1/shop/session`. Prices are integers in sen (RM 1.00 = 100). Errors always come back as `{ \"error\": { \"message\": \"...\" } }`. The customer and shop Next apps proxy these routes same-origin as `/api/v1/*` and `/api/v1/shop/*`; the browser never calls the backend directly. Seller sign-in uses Reka Bytes accounts (OIDC authorization code + PKCE); the email/password form is the platform-operator fallback."
+    "description": "All endpoints live under the `/v1` prefix and keep that version in the URL. `/v1/*` is the public customer API. `/v1/shop/*` is the seller API and needs a bearer token from `POST /v1/shop/session`. Prices are integers in sen (RM 1.00 = 100). Errors always come back as `{ \"error\": { \"message\": \"...\" } }`. The customer and shop Next apps proxy these routes same-origin as `/api/v1/*` and `/api/v1/shop/*`; the browser never calls the backend directly. Sellers register with email + password or sign in with a Reka Bytes account (OIDC authorization code + PKCE); the optional platform operator uses the same email/password form."
   },
   "servers": [
     {
@@ -556,8 +556,8 @@
         "tags": [
           "shop"
         ],
-        "summary": "Platform operator sign in",
-        "description": "Matches the email + password fallback form against the optional SHOP_USERNAME / SHOP_PASSWORD and issues an operator token (sellerId 0, sees every shop). With no operator configured every attempt is rejected. Sellers use the Reka Bytes OIDC endpoints instead. Ten attempts per minute across the service; wrong credentials answer after a 400 ms delay. The token is a bearer credential for every other /v1/shop endpoint and lasts 8 hours.",
+        "summary": "Sign in with email",
+        "description": "Accepts the platform operator (SHOP_USERNAME / SHOP_PASSWORD, token sellerId 0, sees every shop) or a seller account created via /v1/shop/register or a previous Reka Bytes sign-in with a password. Sellers can also use the Reka Bytes OIDC flow below. Ten attempts per minute across the service; wrong credentials answer after a 400 ms delay. The token is a bearer credential for every other /v1/shop endpoint and lasts 8 hours.",
         "operationId": "shopLogin",
         "requestBody": {
           "required": true,
@@ -659,6 +659,80 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      }
+    },
+    "/v1/shop/register": {
+      "post": {
+        "tags": [
+          "shop"
+        ],
+        "summary": "Create a seller account",
+        "description": "Email + password registration, next to Reka Bytes sign-in. Passwords are stored as PBKDF2-HMAC-SHA256 (100,000 iterations, random 16-byte salt). The response issues the seller's session token straight away; the shop app stores it in its httpOnly cookie. Sellers own at most 2 shops.",
+        "operationId": "shopRegister",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Account created.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "token": {
+                      "type": "string"
+                    },
+                    "seller": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "integer",
+                          "format": "int64"
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "email": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "name",
+                        "email"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "token",
+                    "seller"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "409": {
+            "description": "Email already registered.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         }
       }
@@ -2261,6 +2335,31 @@
         "required": [
           "code",
           "state"
+        ]
+      },
+      "RegisterInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "email": {
+            "type": "string",
+            "format": "email",
+            "maxLength": 254
+          },
+          "password": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "name",
+          "email",
+          "password"
         ]
       }
     }

@@ -12,7 +12,7 @@ async function send<T>(path: string, init: RequestInit): Promise<T> {
     throw new ApiError(0, "Cannot reach the shop service. Check your connection and try again.");
   }
   if (response.status === 401 && typeof window !== "undefined") {
-    window.location.assign("/signed-out");
+    window.location.assign("/login");
   }
   if (response.status === 204) return null as T;
   const value = await response.json().catch(() => null);

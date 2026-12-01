@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-const backendOrigin = () => new URL(process.env.BACKEND_URL || "http://127.0.0.1:50210").origin;
+import { backendOrigin } from "../../../lib/shop.server";
 
 export const runtime = "nodejs";
 
