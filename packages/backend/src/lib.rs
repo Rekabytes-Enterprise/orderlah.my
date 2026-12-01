@@ -13,13 +13,15 @@ use axum::{
     routing::get,
 };
 use serde_json::json;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use tower_http::{services::ServeDir, set_header::SetResponseHeaderLayer, trace::TraceLayer};
 
 #[derive(Clone)]
 pub struct AppState {
     pub config: Arc<config::Config>,
     pub store: store::Store,
+    /// (minute, attempts) for the customer receipt upload throttle.
+    pub receipt_gate: Arc<Mutex<(i64, u32)>>,
 }
 
 pub fn now() -> i64 {

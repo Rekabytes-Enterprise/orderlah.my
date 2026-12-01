@@ -3,7 +3,7 @@ use sqlx::{Executor, Row, postgres::PgRow};
 
 use crate::error::ApiResult;
 
-pub const SHOP_COLUMNS: &str = "s.id, s.slug, s.name, s.tagline, s.description, s.logo, s.cover, s.address, s.phone, s.hours, s.prep_time_min, s.rating, s.is_open, s.seller_id, s.created_at";
+pub const SHOP_COLUMNS: &str = "s.id, s.slug, s.name, s.tagline, s.description, s.logo, s.cover, s.address, s.phone, s.hours, s.prep_time_min, s.rating, s.is_open, s.payment_qr, s.seller_id, s.created_at";
 
 pub fn shop(row: &PgRow) -> Value {
     json!({
@@ -20,6 +20,7 @@ pub fn shop(row: &PgRow) -> Value {
         "prepTimeMin": row.get::<i32, _>("prep_time_min"),
         "rating": row.get::<f64, _>("rating"),
         "isOpen": row.get::<bool, _>("is_open"),
+        "paymentQr": row.try_get::<Option<String>, _>("payment_qr").ok().flatten(),
         "sellerId": row.try_get::<i64, _>("seller_id").ok(),
         "productCount": row.try_get::<i64, _>("product_count").ok(),
         "createdAt": row.get::<i64, _>("created_at"),
@@ -55,7 +56,7 @@ pub fn category(row: &PgRow) -> Value {
     })
 }
 
-pub const ORDER_SELECT: &str = "SELECT o.id, o.shop_id, o.customer_name, o.customer_phone, o.order_type, o.table_no, o.note, o.subtotal, o.total, o.status, o.payment_method, o.payment_status, o.created_at, o.updated_at, s.name AS shop_name, s.slug AS shop_slug, s.logo AS shop_logo, s.address AS shop_address, s.prep_time_min FROM orders o JOIN shops s ON s.id = o.shop_id";
+pub const ORDER_SELECT: &str = "SELECT o.id, o.shop_id, o.customer_name, o.customer_phone, o.order_type, o.table_no, o.delivery_address, o.note, o.subtotal, o.total, o.status, o.payment_method, o.payment_status, o.payment_proof, o.payment_submitted_at, o.created_at, o.updated_at, s.name AS shop_name, s.slug AS shop_slug, s.logo AS shop_logo, s.address AS shop_address, s.prep_time_min FROM orders o JOIN shops s ON s.id = o.shop_id";
 
 /// Turns order rows into JSON with their items, using one extra query.
 pub async fn orders<'e>(
@@ -103,6 +104,9 @@ pub async fn orders<'e>(
                 "customerPhone": o.get::<String, _>("customer_phone"),
                 "type": o.get::<String, _>("order_type"),
                 "tableNo": o.get::<Option<String>, _>("table_no"),
+                "deliveryAddress": o.get::<Option<String>, _>("delivery_address"),
+                "paymentProof": o.get::<Option<String>, _>("payment_proof"),
+                "paymentSubmittedAt": o.get::<Option<i64>, _>("payment_submitted_at"),
                 "note": o.get::<String, _>("note"),
                 "subtotal": o.get::<i32, _>("subtotal"),
                 "total": o.get::<i32, _>("total"),

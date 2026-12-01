@@ -5,7 +5,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 // Only the public shop API is reachable from the browser.
-const ALLOWED: Record<string, string[]> = { shops: ["GET"], products: ["GET"], orders: ["GET", "POST"] };
+const ALLOWED: Record<string, string[]> = { shops: ["GET"], products: ["GET"], orders: ["GET", "POST"], receipts: ["POST"] };
 
 async function handle(request: NextRequest, context: { params: Promise<{ path: string[] }> }) {
   const { path } = await context.params;
@@ -13,10 +13,26 @@ async function handle(request: NextRequest, context: { params: Promise<{ path: s
   if (!ALLOWED[first]?.includes(request.method) || path.length > 2) {
     return NextResponse.json({ error: { message: "Not found" } }, { status: 404 });
   }
-  let body: string | undefined;
+  const upload = first === "receipts";
+  let body: string | ArrayBuffer | undefined;
+  const headers: Record<string, string> = { Accept: "application/json" };
   if (request.method === "POST") {
-    body = await request.text();
-    if (body.length > 64 * 1024) return NextResponse.json({ error: { message: "Request is too large" } }, { status: 413 });
+    if (upload) {
+      const ct = request.headers.get("content-type") ?? "";
+      if (!ct.startsWith("multipart/form-data"))
+        return NextResponse.json({ error: { message: "Expected a file upload." } }, { status: 400 });
+      const buf = await request.arrayBuffer();
+      if (buf.byteLength > 6 * 1024 * 1024)
+        return NextResponse.json({ error: { message: "Receipt must be 5 MB or smaller." } }, { status: 413 });
+      headers["Content-Type"] = ct;
+      body = buf;
+    } else {
+      const text = await request.text();
+      if (text.length > 64 * 1024)
+        return NextResponse.json({ error: { message: "Request is too large" } }, { status: 413 });
+      headers["Content-Type"] = "application/json";
+      body = text;
+    }
   }
   try {
     const upstream = await fetch(
@@ -25,8 +41,8 @@ async function handle(request: NextRequest, context: { params: Promise<{ path: s
         method: request.method,
         cache: "no-store",
         redirect: "error",
-        signal: AbortSignal.timeout(15000),
-        headers: body === undefined ? { Accept: "application/json" } : { Accept: "application/json", "Content-Type": "application/json" },
+        signal: AbortSignal.timeout(upload ? 30000 : 15000),
+        headers,
         body,
       },
     );

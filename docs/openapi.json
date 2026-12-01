@@ -3,7 +3,7 @@
   "info": {
     "title": "orderlah.my API",
     "version": "1.0.0",
-    "description": "All endpoints live under the `/v1` prefix and keep that version in the URL. `/v1/*` is the public customer API. `/v1/shop/*` is the seller API and needs a bearer token from the Reka Bytes sign-in (`POST /v1/shop/auth/callback`). Prices are integers in sen (RM 1.00 = 100). Errors always come back as `{ \"error\": { \"message\": \"...\" } }`. The customer and shop Next apps proxy these routes same-origin as `/api/v1/*` and `/api/v1/shop/*`; the browser never calls the backend directly. Sellers sign in and register only with a Reka Bytes account (OIDC authorization code + PKCE); there is no password sign-in."
+    "description": "All endpoints live under the `/v1` prefix and keep that version in the URL. `/v1/*` is the public customer API. `/v1/shop/*` is the seller API and needs a bearer token from the Reka Bytes sign-in (`POST /v1/shop/auth/callback`). Prices are integers in sen (RM 1.00 = 100). Errors always come back as `{ \"error\": { \"message\": \"...\" } }`. The customer and shop Next apps proxy these routes same-origin as `/api/v1/*` and `/api/v1/shop/*`; the browser never calls the backend directly. Sellers sign in and register only with a Reka Bytes account (OIDC authorization code + PKCE); there is no password sign-in. Checkout is delivery-first (pickup and dine-in remain); when a shop publishes a payment QR the customer scans it, uploads the receipt via /v1/receipts and attaches it to the order."
   },
   "servers": [
     {
@@ -388,6 +388,79 @@
           },
           "503": {
             "$ref": "#/components/responses/Storage"
+          }
+        }
+      }
+    },
+    "/v1/receipts": {
+      "post": {
+        "tags": [
+          "orders"
+        ],
+        "summary": "Upload a payment receipt",
+        "description": "multipart/form-data with a `file` field: PNG, JPG, WebP, GIF or PDF, max 5 MB, type read from the file bytes. Rate limited to 20 per minute across the service. Always stored on the local uploads volume (never the public CDN) and returned as `/uploads/<name>`; pass that path as `paymentProof` when placing the order.",
+        "operationId": "createReceipt",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  }
+                },
+                "required": [
+                  "file"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Stored.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "url": {
+                      "type": "string",
+                      "example": "/uploads/6f1c...b2.pdf"
+                    }
+                  },
+                  "required": [
+                    "url"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "413": {
+            "description": "File over 5 MB.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many uploads.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         }
       }
@@ -1543,6 +1616,13 @@
             "type": "integer",
             "format": "int64",
             "description": "Unix seconds."
+          },
+          "paymentQr": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Seller's DuitNow/FPX QR image; shown at checkout."
           }
         },
         "required": [
@@ -1739,6 +1819,7 @@
           "type": {
             "type": "string",
             "enum": [
+              "delivery",
               "pickup",
               "dine_in"
             ]
@@ -1796,6 +1877,26 @@
             "items": {
               "$ref": "#/components/schemas/OrderItem"
             }
+          },
+          "deliveryAddress": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "paymentProof": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Uploaded receipt; the seller confirms payment against it."
+          },
+          "paymentSubmittedAt": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
           }
         },
         "required": [
@@ -1834,6 +1935,7 @@
           "type": {
             "type": "string",
             "enum": [
+              "delivery",
               "pickup",
               "dine_in"
             ]
@@ -1877,6 +1979,21 @@
                 "qty"
               ]
             }
+          },
+          "deliveryAddress": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 200,
+            "description": "Required when type is delivery."
+          },
+          "paymentProof": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "An /uploads/... path from POST /v1/receipts."
           }
         },
         "required": [
@@ -1941,6 +2058,13 @@
           "isOpen": {
             "type": "boolean",
             "default": true
+          },
+          "paymentQr": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Uploaded QR image path or https link."
           }
         },
         "required": [

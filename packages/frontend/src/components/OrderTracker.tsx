@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { Check, ChefHat, CircleCheckBig, Clock, MapPin, PartyPopper, Receipt, XCircle } from "lucide-react";
 import { api } from "../lib/api";
 import { clock, rm } from "../lib/format";
-import { STATUS, STEPS } from "../lib/status";
+import { STEPS, statusInfo } from "../lib/status";
 import type { Order } from "../lib/types";
 import { Img } from "./Img";
 import { PageHeader } from "./PageHeader";
@@ -41,7 +41,7 @@ export function OrderTracker({ initial, placed }: { initial: Order; placed: bool
     };
   }, [initial.id, order.status]);
 
-  const info = STATUS[order.status];
+  const info = statusInfo(order);
   const Icon = ICONS[order.status];
   const step = STEPS.indexOf(order.status);
   const readyBy = order.createdAt + order.prepTimeMin * 60;
@@ -57,7 +57,14 @@ export function OrderTracker({ initial, placed }: { initial: Order; placed: bool
         )}
         <section className={`relative overflow-hidden rounded-[28px] p-6 text-white shadow-float ${order.status === "cancelled" ? "bg-stone-700" : order.status === "ready" ? "bg-gradient-to-br from-emerald-500 to-teal-600" : "bg-gradient-to-br from-brand-500 to-rose-500"}`}>
           <Icon size={120} strokeWidth={1} className="absolute -right-4 -bottom-6 text-white/15" />
-          <p className="text-sm font-semibold text-white/80">{order.type === "dine_in" ? `Dine-in · Table ${order.tableNo}` : "Self pickup"}</p>
+          <p className="text-sm font-semibold text-white/80">
+            {order.type === "dine_in" ? `Dine-in · Table ${order.tableNo}` : order.type === "delivery" ? "Delivery" : "Self pickup"}
+          </p>
+          {order.type === "delivery" && order.deliveryAddress && (
+            <p className="mt-1 flex items-start gap-1.5 text-sm text-white/90">
+              <MapPin size={15} className="mt-0.5 shrink-0" /> {order.deliveryAddress}
+            </p>
+          )}
           <h2 className="mt-1 text-3xl font-extrabold tracking-tight">{info.headline}</h2>
           <p className="mt-1 max-w-[80%] text-white/90">{info.detail}</p>
           {(order.status === "pending" || order.status === "preparing") && (
@@ -76,7 +83,7 @@ export function OrderTracker({ initial, placed }: { initial: Order; placed: bool
             {STEPS.map((s, i) => (
               <li key={s} className="text-center">
                 <div className={`h-1.5 rounded-full transition-colors duration-700 ${i <= step ? "bg-brand-500" : "bg-stone-200"}`} />
-                <p className={`mt-2 text-[11px] font-bold ${i <= step ? "text-ink" : "text-stone-400"}`}>{STATUS[s].label}</p>
+                <p className={`mt-2 text-[11px] font-bold ${i <= step ? "text-ink" : "text-stone-400"}`}>{statusInfo({ status: s, type: order.type }).label}</p>
               </li>
             ))}
           </ol>
@@ -104,7 +111,13 @@ export function OrderTracker({ initial, placed }: { initial: Order; placed: bool
           </ul>
           {order.note && <p className="mt-4 rounded-2xl bg-canvas px-4 py-3 text-sm text-stone-600">“{order.note}”</p>}
           <div className="mt-4 space-y-1.5 border-t border-dashed border-line pt-4 text-sm">
-            <div className="flex justify-between"><span className="text-mute">Payment</span><span className="font-semibold">Pay at counter · {order.paymentStatus === "paid" ? "Paid" : "Unpaid"}</span></div>
+            <div className="flex justify-between"><span className="text-mute">Payment</span><span className="font-semibold">
+              {order.paymentStatus === "paid"
+                ? "Paid ✓"
+                : order.paymentProof
+                  ? <Link href={order.paymentProof} target="_blank" rel="noreferrer" className="text-brand-600 hover:underline">Receipt attached · confirming</Link>
+                  : "Pay at counter"}
+            </span></div>
             <div className="flex justify-between text-base font-extrabold"><span>Total</span><span>{rm(order.total)}</span></div>
           </div>
         </section>

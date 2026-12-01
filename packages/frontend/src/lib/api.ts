@@ -26,3 +26,20 @@ export async function api<T>(path: string, init?: { method?: string; body?: unkn
   }
   return value as T;
 }
+
+/** Attaches a payment receipt (PNG/JPG/WebP/GIF/PDF) and returns its path. */
+export async function uploadReceipt(file: File): Promise<string> {
+  if (file.size > 5 * 1024 * 1024) throw new ApiError(413, "Receipt must be 5 MB or smaller");
+  const form = new FormData();
+  form.append("file", file);
+  let response: Response;
+  try {
+    response = await fetch("/api/v1/receipts", { method: "POST", body: form, cache: "no-store" });
+  } catch {
+    throw new ApiError(0, "You seem to be offline. Check your connection and try again.");
+  }
+  const value = await response.json().catch(() => null);
+  if (!response.ok)
+    throw new ApiError(response.status, value?.error?.message ?? "Could not upload the receipt.");
+  return value.url as string;
+}

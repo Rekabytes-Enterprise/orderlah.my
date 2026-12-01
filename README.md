@@ -56,8 +56,11 @@ There are no seeds — real data from now on. The backend applies pending migrat
 - Seller accounts come only from Reka Bytes (rekabytes-auth, OIDC authorization code + PKCE + nonce, verified against the issuer JWKS). The first sign-in creates or links the `sellers` row keyed by (issuer, subject). There is no password or operator sign-in. Sellers can own at most 2 shops. Signed-out users (page guard, API 401, or sign-out) land on `/login`, the console's main page; the old `/signed-out` dead-end is gone.
 - Prices are stored in sen (RM 1.00 = 100). The server computes order totals from its own prices.
 - One basket holds items from one cafe. Adding from another cafe asks before clearing it.
-- Order status: sent, preparing, ready, completed, or cancelled. The customer page polls every 5 seconds. The seller board polls too and chimes on new orders.
-- Uploads accept JPG, PNG, WebP, GIF or AVIF up to 5 MB. The type is checked from the file bytes, and files are stored in `UPLOAD_DIR`.
+- Order status: sent, preparing, ready, completed, or cancelled. The customer page polls every 5 seconds. The seller board polls too and chimes on new orders. For delivery orders the same statuses read "Out for delivery" and "Delivered".
+- Checkout is delivery-first; pickup and dine-in stay available. Delivery orders carry a required address.
+- Sellers can publish a payment QR (DuitNow/FPX screenshot) on the shop editor. Checkout then shows the QR with the exact total and lets the customer attach the payment receipt (PNG, JPG, WebP or PDF, max 5 MB, uploaded to `/v1/receipts`, stored on the uploads volume — never the public CDN). The seller board shows a Receipt link and the order is marked paid manually after verification.
+- Both web apps are installable PWAs: a bottom banner appears when the browser offers installation (Chromium) or on iPhone Safari with a Share→Add-to-Home-Screen hint; it hides forever after install and for 30 days on dismiss.
+- Uploads accept JPG, PNG, WebP, GIF or AVIF up to 5 MB. The type is checked from the file bytes; with R2 configured images go to the bucket and serve from cdn.orderlah.my, otherwise they stay in `UPLOAD_DIR`.
 - The service worker caches static files, images and visited pages. It never caches the API.
 
 ## Checks

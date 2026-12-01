@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { BellRing, Check, ChefHat, Clock, MessageSquareText, Phone, Store, Utensils, X } from "lucide-react";
+import { BellRing, Check, ChefHat, Clock, MessageSquareText, Paperclip, Phone, Store, Truck, Utensils, X } from "lucide-react";
 import { shopApi } from "../lib/api";
 import { clock, rm, timeAgo } from "../lib/format";
 import type { Order, OrderStatus, Shop } from "../lib/types";
@@ -125,7 +125,12 @@ export function OrdersBoard({ initialShops, initialOrders }: { initialShops: Sho
       {orders.length > 0 && (
         <div className="grid items-start gap-4 md:grid-cols-2 xl:grid-cols-3">
           {orders.map((o) => {
-            const next = NEXT[o.status];
+            const rawNext = NEXT[o.status];
+            const next = rawNext && o.type === "delivery" && rawNext.to === "completed"
+              ? { ...rawNext, label: "Delivered" }
+              : rawNext && o.type === "delivery" && rawNext.to === "ready"
+                ? { ...rawNext, label: "Out for delivery" }
+                : rawNext;
             const late = o.status !== "completed" && o.status !== "cancelled" && Date.now() / 1000 > o.createdAt + o.prepTimeMin * 60;
             return (
               <article key={o.id} className={`card flex flex-col overflow-hidden ${fresh.has(o.id) ? "animate-flash ring-2 ring-brand-500" : ""}`}>
@@ -137,8 +142,12 @@ export function OrdersBoard({ initialShops, initialOrders }: { initialShops: Sho
                   <StatusPill status={o.status} />
                 </header>
                 <div className="flex flex-wrap gap-2 px-5 pt-4 text-xs font-semibold">
-                  <span className="inline-flex items-center gap-1 rounded-lg bg-stone-100 px-2 py-1">
-                    {o.type === "dine_in" ? <><Utensils size={13} /> Table {o.tableNo}</> : <><Store size={13} /> Pickup</>}
+                  <span className="inline-flex max-w-full items-center gap-1 rounded-lg bg-stone-100 px-2 py-1">
+                    {o.type === "dine_in"
+                      ? <><Utensils size={13} /> Table {o.tableNo}</>
+                      : o.type === "delivery"
+                        ? <><Truck size={13} /> <span className="max-w-40 truncate">{o.deliveryAddress}</span></>
+                        : <><Store size={13} /> Pickup</>}
                   </span>
                   <span className="inline-flex items-center gap-1 rounded-lg bg-stone-100 px-2 py-1">{o.customerName}</span>
                   <a href={`tel:${o.customerPhone}`} className="inline-flex items-center gap-1 rounded-lg bg-stone-100 px-2 py-1 hover:bg-stone-200"><Phone size={12} /> {o.customerPhone}</a>
@@ -165,6 +174,12 @@ export function OrdersBoard({ initialShops, initialOrders }: { initialShops: Sho
                 <footer className="mt-auto border-t border-line px-5 py-4">
                   <div className="flex items-center justify-between text-sm">
                     <span className="font-extrabold">{rm(o.total)}</span>
+                    <span className="flex items-center gap-2">
+                    {o.paymentProof && (
+                      <a href={o.paymentProof} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 rounded-lg bg-sky-50 px-2.5 py-1 text-xs font-bold text-sky-700 hover:bg-sky-100">
+                        <Paperclip size={12} /> Receipt
+                      </a>
+                    )}
                     <button
                       disabled={busy === o.id || o.status === "cancelled"}
                       onClick={() => update(o, { paymentStatus: o.paymentStatus === "paid" ? "unpaid" : "paid" })}
@@ -172,6 +187,7 @@ export function OrdersBoard({ initialShops, initialOrders }: { initialShops: Sho
                     >
                       {o.paymentStatus === "paid" ? "Paid" : "Mark as paid"}
                     </button>
+                    </span>
                   </div>
                   {(next || o.status === "pending" || o.status === "preparing") && (
                     <div className="mt-3 flex gap-2">

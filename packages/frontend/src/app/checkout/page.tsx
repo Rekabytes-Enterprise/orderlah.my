@@ -1,18 +1,21 @@
 "use client";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
-import { Banknote, CreditCard, Loader2, ShoppingBag, Smartphone, Store, Utensils } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Banknote, Check, Loader2, Paperclip, QrCode, ShoppingBag, Store, Trash2, Truck, Utensils } from "lucide-react";
 import { loadProfile, rememberOrder, saveProfile, useCart } from "../../lib/cart";
-import { api } from "../../lib/api";
+import { api, uploadReceipt } from "../../lib/api";
 import { rm } from "../../lib/format";
-import type { Order } from "../../lib/types";
+import type { Order, ShopDetail } from "../../lib/types";
 import { PageHeader } from "../../components/PageHeader";
+
+type OrderType = "delivery" | "pickup" | "dine_in";
 
 export default function CheckoutPage() {
   const router = useRouter();
   const { cart, ready, subtotal, count, clear } = useCart();
-  const [type, setType] = useState<"pickup" | "dine_in">("pickup");
+  const [type, setType] = useState<OrderType>("delivery");
+  const [deliveryAddress, setDeliveryAddress] = useState("");
   const [tableNo, setTableNo] = useState("");
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
@@ -20,16 +23,48 @@ export default function CheckoutPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [placed, setPlaced] = useState(false);
+  const [qr, setQr] = useState<string | null>(null);
+  const [proof, setProof] = useState<{ url: string; name: string } | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const fileInput = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     const p = loadProfile();
     setName(p.name);
     setPhone(p.phone);
+    const saved = localStorage.getItem("orderlah.delivery_address");
+    if (saved) setDeliveryAddress(saved);
   }, []);
 
   useEffect(() => {
     if (ready && !cart && !placed) router.replace("/cart");
   }, [ready, cart, placed, router]);
+
+  // The payment QR belongs to the shop; fetch it once per cart shop.
+  useEffect(() => {
+    if (!cart) return;
+    let stop = false;
+    api<ShopDetail>(`/v1/shops/${encodeURIComponent(cart.shopSlug)}`)
+      .then((shop) => !stop && setQr(shop.paymentQr))
+      .catch(() => !stop && setQr(null));
+    return () => { stop = true; };
+  }, [cart?.shopSlug]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  async function attachReceipt(event: React.ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    setUploading(true);
+    setError("");
+    try {
+      const url = await uploadReceipt(file);
+      setProof({ url, name: file.name });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not upload the receipt.");
+    } finally {
+      setUploading(false);
+    }
+  }
 
   async function placeOrder(event: React.FormEvent) {
     event.preventDefault();
@@ -45,11 +80,14 @@ export default function CheckoutPage() {
           customerPhone: phone,
           type,
           tableNo: type === "dine_in" ? tableNo : null,
+          deliveryAddress: type === "delivery" ? deliveryAddress : null,
+          paymentProof: proof?.url ?? null,
           note,
           items: cart.lines.map((l) => ({ productId: l.productId, qty: l.qty, note: l.note })),
         },
       });
       saveProfile({ name: name.trim(), phone: phone.trim() });
+      if (type === "delivery") localStorage.setItem("orderlah.delivery_address", deliveryAddress.trim());
       rememberOrder(order.id);
       setPlaced(true);
       clear();
@@ -68,9 +106,10 @@ export default function CheckoutPage() {
       <form onSubmit={placeOrder} className="mx-auto max-w-2xl px-4 pt-4 pb-40">
         <section className="rounded-3xl bg-white p-5 shadow-card">
           <h2 className="font-extrabold">How do you want it?</h2>
-          <div className="mt-3 grid grid-cols-2 gap-2 rounded-2xl bg-stone-100 p-1">
+          <div className="mt-3 grid grid-cols-3 gap-2 rounded-2xl bg-stone-100 p-1">
             {([
-              ["pickup", "Self pickup", Store],
+              ["delivery", "Delivery", Truck],
+              ["pickup", "Pickup", Store],
               ["dine_in", "Dine-in", Utensils],
             ] as const).map(([value, label, Icon]) => (
               <button
@@ -83,6 +122,21 @@ export default function CheckoutPage() {
               </button>
             ))}
           </div>
+          {type === "delivery" && (
+            <label className="mt-4 block animate-fade">
+              <span className="text-sm font-bold">Deliver to</span>
+              <textarea
+                value={deliveryAddress}
+                onChange={(e) => setDeliveryAddress(e.target.value.slice(0, 200))}
+                required
+                rows={2}
+                maxLength={200}
+                placeholder="Full address — street, number, postcode, area"
+                className="input mt-1.5 resize-none"
+              />
+              <span className="mt-1 block text-xs text-mute">The rider brings it here. We will call you on the phone above.</span>
+            </label>
+          )}
           {type === "dine_in" && (
             <label className="mt-4 block animate-fade">
               <span className="text-sm font-bold">Table number</span>
@@ -112,26 +166,42 @@ export default function CheckoutPage() {
 
         <section className="mt-4 rounded-3xl bg-white p-5 shadow-card">
           <h2 className="font-extrabold">Payment</h2>
-          <div className="mt-3 space-y-2">
-            <div className="flex items-center gap-3 rounded-2xl border-2 border-brand-500 bg-brand-50/50 p-4">
+          {qr ? (
+            <div className="mt-3 rounded-2xl border-2 border-brand-500 bg-brand-50/40 p-5">
+              <p className="flex items-center gap-2 font-bold"><QrCode size={18} className="text-brand-600" /> Scan to pay {cart.shopName}</p>
+              <div className="mt-4 flex flex-col items-center">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={qr} alt="Payment QR code" className="h-52 w-52 rounded-2xl bg-white object-contain p-3 shadow-card" />
+                <p className="mt-3 text-3xl font-extrabold tracking-tight">{rm(subtotal)}</p>
+                <p className="text-xs text-mute">Pay exactly this amount via DuitNow or FPX</p>
+              </div>
+              <div className="mt-5 border-t border-line pt-4">
+                <p className="text-sm font-bold">Attach your receipt <span className="font-normal text-mute">(helps us confirm faster)</span></p>
+                <input ref={fileInput} type="file" accept=".png,.jpg,.jpeg,.webp,.gif,.pdf" className="hidden" onChange={attachReceipt} />
+                {proof ? (
+                  <div className="mt-2 flex items-center gap-2 rounded-xl bg-white px-3 py-2 text-sm shadow-card">
+                    <Check size={16} className="text-emerald-600" />
+                    <span className="flex-1 truncate font-semibold">{proof.name}</span>
+                    <button type="button" aria-label="Remove receipt" onClick={() => setProof(null)} className="grid h-8 w-8 place-items-center rounded-lg text-rose-600 hover:bg-rose-50"><Trash2 size={15} /></button>
+                  </div>
+                ) : (
+                  <button type="button" disabled={uploading} onClick={() => fileInput.current?.click()} className="btn mt-2 w-full border border-line bg-white">
+                    {uploading ? <Loader2 size={16} className="animate-spin" /> : <Paperclip size={16} />}
+                    {uploading ? "Uploading…" : "Attach PNG, JPG or PDF"}
+                  </button>
+                )}
+              </div>
+            </div>
+          ) : (
+            <div className="mt-3 flex items-center gap-3 rounded-2xl border-2 border-brand-500 bg-brand-50/50 p-4">
               <Banknote size={22} className="text-brand-600" />
               <div className="flex-1">
                 <p className="font-bold">Pay at the counter</p>
-                <p className="text-xs text-mute">Cash, card or e-wallet when you collect</p>
+                <p className="text-xs text-mute">Cash, card or e-wallet when you get your order</p>
               </div>
               <span className="grid h-5 w-5 place-items-center rounded-full border-2 border-brand-500"><span className="h-2.5 w-2.5 rounded-full bg-brand-500" /></span>
             </div>
-            {([
-              ["Card", CreditCard],
-              ["E-wallet / DuitNow", Smartphone],
-            ] as const).map(([label, Icon]) => (
-              <div key={label} className="flex items-center gap-3 rounded-2xl border border-line p-4 opacity-55">
-                <Icon size={22} />
-                <p className="flex-1 font-semibold">{label}</p>
-                <span className="rounded-full bg-stone-100 px-2.5 py-1 text-[11px] font-bold text-mute">Coming soon</span>
-              </div>
-            ))}
-          </div>
+          )}
         </section>
 
         <section className="mt-4 rounded-3xl bg-white p-5 shadow-card">
@@ -162,10 +232,10 @@ export default function CheckoutPage() {
         <div className="pb-safe fixed inset-x-0 bottom-0 z-30 border-t border-line bg-white/95 backdrop-blur-xl">
           <div className="mx-auto flex max-w-2xl items-center gap-4 px-4 py-4">
             <div>
-              <p className="text-xs text-mute">Pay at counter</p>
+              <p className="text-xs text-mute">{qr ? (proof ? "Receipt attached" : "Scan QR to pay") : "Pay at counter"}</p>
               <p className="text-xl font-extrabold">{rm(subtotal)}</p>
             </div>
-            <button disabled={busy} className="btn-primary flex-1">
+            <button disabled={busy || uploading} className="btn-primary flex-1">
               {busy ? <Loader2 size={18} className="animate-spin" /> : <ShoppingBag size={18} />}
               {busy ? "Placing order…" : "Place order"}
             </button>

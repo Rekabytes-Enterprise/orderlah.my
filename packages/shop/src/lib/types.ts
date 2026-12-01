@@ -12,6 +12,7 @@ export type Shop = {
   prepTimeMin: number;
   rating: number;
   isOpen: boolean;
+  paymentQr: string | null;
   productCount: number | null;
 };
 
@@ -46,8 +47,11 @@ export type Order = {
   prepTimeMin: number;
   customerName: string;
   customerPhone: string;
-  type: "pickup" | "dine_in";
+  type: "pickup" | "dine_in" | "delivery";
   tableNo: string | null;
+  deliveryAddress: string | null;
+  paymentProof: string | null;
+  paymentSubmittedAt: number | null;
   note: string;
   subtotal: number;
   total: number;

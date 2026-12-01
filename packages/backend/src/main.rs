@@ -1,5 +1,5 @@
 use orderlah_backend::{AppState, config::Config, router, store::Store};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 #[tokio::main]
 async fn main() {
@@ -52,6 +52,7 @@ async fn run() -> Result<(), String> {
     let state = AppState {
         config: Arc::new(config),
         store,
+        receipt_gate: Arc::new(Mutex::new((0, 0))),
     };
     let listener = tokio::net::TcpListener::bind(bind)
         .await

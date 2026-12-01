@@ -4,6 +4,7 @@ import "./globals.css";
 import { CartProvider } from "../lib/cart";
 import { Nav } from "../components/Nav";
 import { SwRegister } from "../components/SwRegister";
+import { InstallBanner } from "../components/InstallBanner";
 
 const jakarta = Plus_Jakarta_Sans({ subsets: ["latin"], variable: "--font-jakarta", display: "swap" });
 
@@ -31,6 +32,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           {children}
         </CartProvider>
         <SwRegister />
+        <InstallBanner />
       </body>
     </html>
   );

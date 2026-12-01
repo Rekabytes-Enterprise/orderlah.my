@@ -327,6 +327,8 @@ struct ShopInput {
     prep_time_min: i32,
     #[serde(default = "yes")]
     is_open: bool,
+    #[serde(default)]
+    payment_qr: Option<String>,
 }
 fn default_prep() -> i32 {
     15
@@ -347,6 +349,7 @@ struct CleanShop {
     hours: String,
     prep: i32,
     open: bool,
+    payment_qr: Option<String>,
 }
 
 fn slugify(value: &str) -> String {
@@ -385,6 +388,7 @@ fn clean_shop(input: ShopInput) -> ApiResult<CleanShop> {
         hours: models::text(&input.hours, "Opening hours", 120, false)?,
         prep: input.prep_time_min,
         open: input.is_open,
+        payment_qr: models::image(input.payment_qr.as_deref(), "Payment QR")?,
         name,
     })
 }
@@ -468,8 +472,8 @@ async fn create_shop(
     }
     let slug = unique_slug(tx.as_mut(), &s.slug, 0).await?;
     let id: i64 = sqlx::query_scalar(
-        "INSERT INTO shops (slug, name, tagline, description, logo, cover, address, phone, hours, prep_time_min, is_open, seller_id)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING id",
+        "INSERT INTO shops (slug, name, tagline, description, logo, cover, address, phone, hours, prep_time_min, is_open, payment_qr, seller_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING id",
     )
     .bind(&slug)
     .bind(&s.name)
@@ -482,6 +486,7 @@ async fn create_shop(
     .bind(&s.hours)
     .bind(s.prep)
     .bind(s.open)
+    .bind(&s.payment_qr)
     .bind(owner)
     .fetch_one(&mut *tx)
     .await?;
@@ -503,9 +508,9 @@ async fn update_shop(
     let slug = unique_slug(tx.as_mut(), &s.slug, id).await?;
     let n = sqlx::query(&format!(
         "UPDATE shops SET slug = $1, name = $2, tagline = $3, description = $4, logo = $5, cover = $6,
-           address = $7, phone = $8, hours = $9, prep_time_min = $10, is_open = $11
-         WHERE id = $12 AND {}",
-        scope("id", 13)
+           address = $7, phone = $8, hours = $9, prep_time_min = $10, is_open = $11, payment_qr = $12
+         WHERE id = $13 AND {}",
+        scope("id", 14)
     ))
     .bind(&slug)
     .bind(&s.name)
@@ -518,6 +523,7 @@ async fn update_shop(
     .bind(&s.hours)
     .bind(s.prep)
     .bind(s.open)
+    .bind(&s.payment_qr)
     .bind(id)
     .bind(user.0)
     .execute(&mut *tx)

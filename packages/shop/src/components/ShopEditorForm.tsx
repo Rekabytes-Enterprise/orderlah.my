@@ -10,12 +10,12 @@ import { ImageField } from "./ImageField";
 import { Confirm, ErrorNote, Toggle } from "./ui";
 import { useShopUrl } from "./Shell";
 
-const EMPTY: ShopDraft = { name: "", slug: "", tagline: "", description: "", logo: null, cover: null, address: "", phone: "", hours: "", prepTimeMin: 15, isOpen: true };
+const EMPTY: ShopDraft = { name: "", slug: "", tagline: "", description: "", logo: null, cover: null, address: "", phone: "", hours: "", prepTimeMin: 15, isOpen: true, paymentQr: null };
 
 const draftFrom = (s: Shop): ShopDraft => ({
   name: s.name, slug: s.slug, tagline: s.tagline, description: s.description,
   logo: s.logo, cover: s.cover, address: s.address, phone: s.phone, hours: s.hours,
-  prepTimeMin: s.prepTimeMin, isOpen: s.isOpen,
+  prepTimeMin: s.prepTimeMin, isOpen: s.isOpen, paymentQr: s.paymentQr,
 });
 
 /** Shop and its menu sections arrive server-rendered; all edits stay here. */
@@ -134,6 +134,11 @@ export function ShopEditorForm({ id, isNew = false, initialShop, initialCategori
               <h2 className="font-extrabold">Images</h2>
               <ImageField label="Cover photo" value={shop.cover} onChange={(v) => set("cover", v)} aspect="aspect-[16/9]" hint="A wide photo of your space or signature drink." />
               <div className="w-40"><ImageField label="Logo" value={shop.logo} onChange={(v) => set("logo", v)} aspect="aspect-square" hint="Square, 512 px+" /></div>
+            </div>
+            <div className="card space-y-4 p-6">
+              <h2 className="font-extrabold">Payment QR</h2>
+              <p className="text-sm text-mute">Your DuitNow or FPX QR. Customers scan it at checkout and attach the receipt.</p>
+              <div className="w-40"><ImageField label="QR image" value={shop.paymentQr} onChange={(v) => set("paymentQr", v)} aspect="aspect-square" hint="Square screenshot of your QR" /></div>
             </div>
           </section>
         </div>
