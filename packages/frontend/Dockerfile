@@ -12,7 +12,7 @@ RUN pnpm install --frozen-lockfile
 FROM dependencies AS development
 COPY packages/frontend packages/frontend
 WORKDIR /app/packages/frontend
-CMD ["pnpm", "exec", "next", "dev", "--hostname", "0.0.0.0", "--port", "4931"]
+CMD ["pnpm", "exec", "next", "dev", "--hostname", "0.0.0.0", "--port", "50211"]
 
 FROM dependencies AS build
 COPY packages/frontend packages/frontend
@@ -20,10 +20,10 @@ RUN pnpm --filter @orderlah/frontend build
 
 FROM node:24-bookworm-slim AS runtime
 WORKDIR /app
-ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 HOSTNAME=0.0.0.0 PORT=4931
+ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 HOSTNAME=0.0.0.0 PORT=50211
 COPY --from=build --chown=node:node /app/packages/frontend/.next/standalone ./
 COPY --from=build --chown=node:node /app/packages/frontend/.next/static ./packages/frontend/.next/static
 COPY --from=build --chown=node:node /app/packages/frontend/public ./packages/frontend/public
 USER node
-EXPOSE 4931
+EXPOSE 50211
 CMD ["node", "packages/frontend/server.js"]

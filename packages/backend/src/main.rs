@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 async fn main() {
     if std::env::args().nth(1).as_deref() == Some("healthcheck") {
         let ok = std::net::TcpStream::connect(
-            std::env::var("BIND_ADDR").unwrap_or_else(|_| "127.0.0.1:4930".into()),
+            std::env::var("BIND_ADDR").unwrap_or_else(|_| "127.0.0.1:50210".into()),
         )
         .is_ok();
         std::process::exit(if ok { 0 } else { 1 });

@@ -1,110 +1,116 @@
-use postgres::{GenericClient, Row};
 use serde_json::{Value, json};
+use sqlx::{Executor, Row, postgres::PgRow};
 
 use crate::error::ApiResult;
 
-pub const SHOP_COLUMNS: &str = "s.id, s.slug, s.name, s.tagline, s.description, s.logo, s.cover, s.address, s.phone, s.hours, s.prep_time_min, s.rating, s.is_open, s.created_at";
+pub const SHOP_COLUMNS: &str = "s.id, s.slug, s.name, s.tagline, s.description, s.logo, s.cover, s.address, s.phone, s.hours, s.prep_time_min, s.rating, s.is_open, s.seller_id, s.created_at";
 
-pub fn shop(row: &Row) -> Value {
+pub fn shop(row: &PgRow) -> Value {
     json!({
-        "id": row.get::<_, i64>("id"),
-        "slug": row.get::<_, String>("slug"),
-        "name": row.get::<_, String>("name"),
-        "tagline": row.get::<_, String>("tagline"),
-        "description": row.get::<_, String>("description"),
-        "logo": row.get::<_, Option<String>>("logo"),
-        "cover": row.get::<_, Option<String>>("cover"),
-        "address": row.get::<_, String>("address"),
-        "phone": row.get::<_, String>("phone"),
-        "hours": row.get::<_, String>("hours"),
-        "prepTimeMin": row.get::<_, i32>("prep_time_min"),
-        "rating": row.get::<_, f64>("rating"),
-        "isOpen": row.get::<_, bool>("is_open"),
-        "productCount": row.try_get::<_, i64>("product_count").ok(),
-        "createdAt": row.get::<_, i64>("created_at"),
+        "id": row.get::<i64, _>("id"),
+        "slug": row.get::<String, _>("slug"),
+        "name": row.get::<String, _>("name"),
+        "tagline": row.get::<String, _>("tagline"),
+        "description": row.get::<String, _>("description"),
+        "logo": row.get::<Option<String>, _>("logo"),
+        "cover": row.get::<Option<String>, _>("cover"),
+        "address": row.get::<String, _>("address"),
+        "phone": row.get::<String, _>("phone"),
+        "hours": row.get::<String, _>("hours"),
+        "prepTimeMin": row.get::<i32, _>("prep_time_min"),
+        "rating": row.get::<f64, _>("rating"),
+        "isOpen": row.get::<bool, _>("is_open"),
+        "sellerId": row.try_get::<i64, _>("seller_id").ok(),
+        "productCount": row.try_get::<i64, _>("product_count").ok(),
+        "createdAt": row.get::<i64, _>("created_at"),
     })
 }
 
 pub const PRODUCT_SELECT: &str = "SELECT p.id, p.shop_id, p.category_id, p.name, p.description, p.price, p.image, p.is_available, p.is_featured, p.created_at, c.name AS category_name, s.name AS shop_name, s.slug AS shop_slug FROM products p JOIN shops s ON s.id = p.shop_id LEFT JOIN categories c ON c.id = p.category_id";
 
-pub fn product(row: &Row) -> Value {
+pub fn product(row: &PgRow) -> Value {
     json!({
-        "id": row.get::<_, i64>("id"),
-        "shopId": row.get::<_, i64>("shop_id"),
-        "categoryId": row.get::<_, Option<i64>>("category_id"),
-        "categoryName": row.get::<_, Option<String>>("category_name"),
-        "shopName": row.get::<_, String>("shop_name"),
-        "shopSlug": row.get::<_, String>("shop_slug"),
-        "name": row.get::<_, String>("name"),
-        "description": row.get::<_, String>("description"),
-        "price": row.get::<_, i32>("price"),
-        "image": row.get::<_, Option<String>>("image"),
-        "isAvailable": row.get::<_, bool>("is_available"),
-        "isFeatured": row.get::<_, bool>("is_featured"),
-        "createdAt": row.get::<_, i64>("created_at"),
+        "id": row.get::<i64, _>("id"),
+        "shopId": row.get::<i64, _>("shop_id"),
+        "categoryId": row.get::<Option<i64>, _>("category_id"),
+        "categoryName": row.get::<Option<String>, _>("category_name"),
+        "shopName": row.get::<String, _>("shop_name"),
+        "shopSlug": row.get::<String, _>("shop_slug"),
+        "name": row.get::<String, _>("name"),
+        "description": row.get::<String, _>("description"),
+        "price": row.get::<i32, _>("price"),
+        "image": row.get::<Option<String>, _>("image"),
+        "isAvailable": row.get::<bool, _>("is_available"),
+        "isFeatured": row.get::<bool, _>("is_featured"),
+        "createdAt": row.get::<i64, _>("created_at"),
     })
 }
 
-pub fn category(row: &Row) -> Value {
+pub fn category(row: &PgRow) -> Value {
     json!({
-        "id": row.get::<_, i64>("id"),
-        "shopId": row.get::<_, i64>("shop_id"),
-        "name": row.get::<_, String>("name"),
-        "sort": row.get::<_, i32>("sort"),
+        "id": row.get::<i64, _>("id"),
+        "shopId": row.get::<i64, _>("shop_id"),
+        "name": row.get::<String, _>("name"),
+        "sort": row.get::<i32, _>("sort"),
     })
 }
 
 pub const ORDER_SELECT: &str = "SELECT o.id, o.shop_id, o.customer_name, o.customer_phone, o.order_type, o.table_no, o.note, o.subtotal, o.total, o.status, o.payment_method, o.payment_status, o.created_at, o.updated_at, s.name AS shop_name, s.slug AS shop_slug, s.logo AS shop_logo, s.address AS shop_address, s.prep_time_min FROM orders o JOIN shops s ON s.id = o.shop_id";
 
 /// Turns order rows into JSON with their items, using one extra query.
-pub fn orders<C: GenericClient>(client: &mut C, rows: &[Row]) -> ApiResult<Vec<Value>> {
+pub async fn orders<'e>(
+    executor: impl Executor<'e, Database = sqlx::Postgres>,
+    rows: &[PgRow],
+) -> ApiResult<Vec<Value>> {
     if rows.is_empty() {
         return Ok(vec![]);
     }
-    let ids: Vec<String> = rows.iter().map(|r| r.get("id")).collect();
-    let items = client.query(
+    let ids: Vec<String> = rows.iter().map(|r| r.get::<String, _>("id")).collect();
+    let items = sqlx::query(
         "SELECT id, order_id, product_id, name, image, price, qty, note FROM order_items WHERE order_id = ANY($1) ORDER BY id",
-        &[&ids],
-    )?;
+    )
+    .bind(&ids)
+    .fetch_all(executor)
+    .await?;
     Ok(rows
         .iter()
         .map(|o| {
             let id: String = o.get("id");
             let lines: Vec<Value> = items
                 .iter()
-                .filter(|i| i.get::<_, String>("order_id") == id)
+                .filter(|i| i.get::<String, _>("order_id") == id)
                 .map(|i| {
                     json!({
-                        "id": i.get::<_, i64>("id"),
-                        "productId": i.get::<_, Option<i64>>("product_id"),
-                        "name": i.get::<_, String>("name"),
-                        "image": i.get::<_, Option<String>>("image"),
-                        "price": i.get::<_, i32>("price"),
-                        "qty": i.get::<_, i32>("qty"),
-                        "note": i.get::<_, String>("note"),
+                        "id": i.get::<i64, _>("id"),
+                        "productId": i.get::<Option<i64>, _>("product_id"),
+                        "name": i.get::<String, _>("name"),
+                        "image": i.get::<Option<String>, _>("image"),
+                        "price": i.get::<i32, _>("price"),
+                        "qty": i.get::<i32, _>("qty"),
+                        "note": i.get::<String, _>("note"),
                     })
                 })
                 .collect();
             json!({
                 "id": id,
-                "shopId": o.get::<_, i64>("shop_id"),
-                "shopName": o.get::<_, String>("shop_name"),
-                "shopSlug": o.get::<_, String>("shop_slug"),
-                "shopLogo": o.get::<_, Option<String>>("shop_logo"),
-                "shopAddress": o.get::<_, String>("shop_address"),
-                "prepTimeMin": o.get::<_, i32>("prep_time_min"),
-                "customerName": o.get::<_, String>("customer_name"),
-                "customerPhone": o.get::<_, String>("customer_phone"),
-                "type": o.get::<_, String>("order_type"),
-                "tableNo": o.get::<_, Option<String>>("table_no"),
-                "note": o.get::<_, String>("note"),
-                "subtotal": o.get::<_, i32>("subtotal"),
-                "total": o.get::<_, i32>("total"),
-                "status": o.get::<_, String>("status"),
-                "paymentMethod": o.get::<_, String>("payment_method"),
-                "paymentStatus": o.get::<_, String>("payment_status"),
-                "createdAt": o.get::<_, i64>("created_at"),
-                "updatedAt": o.get::<_, i64>("updated_at"),
+                "shopId": o.get::<i64, _>("shop_id"),
+                "shopName": o.get::<String, _>("shop_name"),
+                "shopSlug": o.get::<String, _>("shop_slug"),
+                "shopLogo": o.get::<Option<String>, _>("shop_logo"),
+                "shopAddress": o.get::<String, _>("shop_address"),
+                "prepTimeMin": o.get::<i32, _>("prep_time_min"),
+                "customerName": o.get::<String, _>("customer_name"),
+                "customerPhone": o.get::<String, _>("customer_phone"),
+                "type": o.get::<String, _>("order_type"),
+                "tableNo": o.get::<Option<String>, _>("table_no"),
+                "note": o.get::<String, _>("note"),
+                "subtotal": o.get::<i32, _>("subtotal"),
+                "total": o.get::<i32, _>("total"),
+                "status": o.get::<String, _>("status"),
+                "paymentMethod": o.get::<String, _>("payment_method"),
+                "paymentStatus": o.get::<String, _>("payment_status"),
+                "createdAt": o.get::<i64, _>("created_at"),
+                "updatedAt": o.get::<i64, _>("updated_at"),
                 "items": lines,
             })
         })

@@ -7,6 +7,7 @@ use axum::{
 use rand::Rng;
 use serde::Deserialize;
 use serde_json::{Value, json};
+use sqlx::Row;
 use std::collections::HashMap;
 
 use crate::{
@@ -39,50 +40,51 @@ async fn list_shops(
     Query(query): Query<SearchQuery>,
 ) -> ApiResult<Json<Value>> {
     let q = query.q.trim().chars().take(80).collect::<String>();
-    state
-        .store
-        .run(move |tx| {
-            let like = format!("%{q}%");
-            let rows = tx.query(
-                &format!(
-                    "SELECT {SHOP_COLUMNS}, (SELECT COUNT(*) FROM products p WHERE p.shop_id = s.id AND p.is_available) AS product_count
-                     FROM shops s
-                     WHERE $1 = '' OR s.name ILIKE $2 OR s.tagline ILIKE $2
-                        OR EXISTS (SELECT 1 FROM products p WHERE p.shop_id = s.id AND p.name ILIKE $2)
-                     ORDER BY s.is_open DESC, s.rating DESC, s.name"
-                ),
-                &[&q, &like],
-            )?;
-            Ok(Json(Value::Array(rows.iter().map(models::shop).collect())))
-        })
-        .await
+    let like = format!("%{q}%");
+    let rows = sqlx::query(&format!(
+        "SELECT {SHOP_COLUMNS}, (SELECT COUNT(*) FROM products p WHERE p.shop_id = s.id AND p.is_available) AS product_count
+         FROM shops s
+         WHERE $1 = '' OR s.name ILIKE $2 OR s.tagline ILIKE $2
+            OR EXISTS (SELECT 1 FROM products p WHERE p.shop_id = s.id AND p.name ILIKE $2)
+         ORDER BY s.is_open DESC, s.rating DESC, s.name"
+    ))
+    .bind(&q)
+    .bind(&like)
+    .fetch_all(state.store.pool())
+    .await?;
+    Ok(Json(Value::Array(rows.iter().map(models::shop).collect())))
 }
 
 async fn shop_detail(
     State(state): State<AppState>,
     Path(slug): Path<String>,
 ) -> ApiResult<Json<Value>> {
-    state
-        .store
-        .run(move |tx| {
-            let row = tx
-                .query_opt(&format!("SELECT {SHOP_COLUMNS} FROM shops s WHERE s.slug = $1"), &[&slug])?
-                .ok_or(ApiError::not_found("This cafe could not be found"))?;
-            let id: i64 = row.get("id");
-            let categories = tx.query(
-                "SELECT id, shop_id, name, sort FROM categories WHERE shop_id = $1 ORDER BY sort, id",
-                &[&id],
-            )?;
-            let products = tx.query(
-                &format!("{PRODUCT_SELECT} WHERE p.shop_id = $1 ORDER BY p.is_available DESC, p.id"),
-                &[&id],
-            )?;
-            let mut shop = models::shop(&row);
-            shop["categories"] = categories.iter().map(models::category).collect();
-            shop["products"] = products.iter().map(models::product).collect();
-            Ok(Json(shop))
-        })
-        .await
+    let mut tx = state.store.tx().await?;
+    let row = sqlx::query(&format!(
+        "SELECT {SHOP_COLUMNS} FROM shops s WHERE s.slug = $1"
+    ))
+    .bind(&slug)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(|| ApiError::not_found("This cafe could not be found"))?;
+    let id: i64 = row.get("id");
+    let categories = sqlx::query(
+        "SELECT id, shop_id, name, sort FROM categories WHERE shop_id = $1 ORDER BY sort, id",
+    )
+    .bind(id)
+    .fetch_all(&mut *tx)
+    .await?;
+    let products = sqlx::query(&format!(
+        "{PRODUCT_SELECT} WHERE p.shop_id = $1 ORDER BY p.is_available DESC, p.id"
+    ))
+    .bind(id)
+    .fetch_all(&mut *tx)
+    .await?;
+    let mut shop = models::shop(&row);
+    shop["categories"] = categories.iter().map(models::category).collect();
+    shop["products"] = products.iter().map(models::product).collect();
+    tx.commit().await?;
+    Ok(Json(shop))
 }
 
 async fn list_products(
@@ -92,25 +94,23 @@ async fn list_products(
     let q = query.q.trim().chars().take(80).collect::<String>();
     let featured = query.featured.as_deref() == Some("1");
     let limit = query.limit.unwrap_or(40).clamp(1, 100);
-    state
-        .store
-        .run(move |tx| {
-            let like = format!("%{q}%");
-            let rows = tx.query(
-                &format!(
-                    "{PRODUCT_SELECT}
-                     WHERE p.is_available AND s.is_open
-                       AND ($1 = FALSE OR p.is_featured)
-                       AND ($2 = '' OR p.name ILIKE $3 OR p.description ILIKE $3 OR c.name ILIKE $3)
-                     ORDER BY p.is_featured DESC, p.id DESC LIMIT $4"
-                ),
-                &[&featured, &q, &like, &limit],
-            )?;
-            Ok(Json(Value::Array(
-                rows.iter().map(models::product).collect(),
-            )))
-        })
-        .await
+    let like = format!("%{q}%");
+    let rows = sqlx::query(&format!(
+        "{PRODUCT_SELECT}
+         WHERE p.is_available AND s.is_open
+           AND ($1 = FALSE OR p.is_featured)
+           AND ($2 = '' OR p.name ILIKE $3 OR p.description ILIKE $3 OR c.name ILIKE $3)
+         ORDER BY p.is_featured DESC, p.id DESC LIMIT $4"
+    ))
+    .bind(featured)
+    .bind(&q)
+    .bind(&like)
+    .bind(limit)
+    .fetch_all(state.store.pool())
+    .await?;
+    Ok(Json(Value::Array(
+        rows.iter().map(models::product).collect(),
+    )))
 }
 
 #[derive(Deserialize)]
@@ -185,56 +185,89 @@ async fn create_order(
     }
     let shop_id = input.shop_id;
     let order_type = input.order_type;
-    let order = state
-        .store
-        .run(move |tx| {
-            let shop = tx
-                .query_opt("SELECT name, is_open FROM shops WHERE id = $1 FOR SHARE", &[&shop_id])?
-                .ok_or(ApiError::not_found("This cafe could not be found"))?;
-            if !shop.get::<_, bool>("is_open") {
-                return Err(ApiError::conflict(format!(
-                    "{} is closed right now",
-                    shop.get::<_, String>("name")
-                )));
-            }
-            let ids: Vec<i64> = items.iter().map(|i| i.0).collect();
-            let products: HashMap<i64, (String, i32, Option<String>, bool)> = tx
-                .query(
-                    "SELECT id, name, price, image, is_available FROM products WHERE shop_id = $1 AND id = ANY($2)",
-                    &[&shop_id, &ids],
-                )?
-                .iter()
-                .map(|r| (r.get("id"), (r.get("name"), r.get("price"), r.get("image"), r.get("is_available"))))
-                .collect();
-            let mut subtotal: i64 = 0;
-            for (id, qty, _) in &items {
-                let (name, price, _, available) = products
-                    .get(id)
-                    .ok_or_else(|| ApiError::conflict("An item in your basket is no longer on the menu"))?;
-                if !available {
-                    return Err(ApiError::conflict(format!("{name} is sold out")));
-                }
-                subtotal += i64::from(*price) * i64::from(*qty);
-            }
-            let subtotal = i32::try_from(subtotal).map_err(|_| ApiError::invalid("Order total is too large"))?;
-            let total = subtotal;
-            let id = new_order_id();
-            tx.execute(
-                "INSERT INTO orders (id, shop_id, customer_name, customer_phone, order_type, table_no, note, subtotal, total)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
-                &[&id, &shop_id, &name, &phone, &order_type, &table_no, &note, &subtotal, &total],
-            )?;
-            for (product_id, qty, item_note) in &items {
-                let (pname, price, image, _) = &products[product_id];
-                tx.execute(
-                    "INSERT INTO order_items (order_id, product_id, name, image, price, qty, note) VALUES ($1, $2, $3, $4, $5, $6, $7)",
-                    &[&id, product_id, pname, image, price, qty, item_note],
-                )?;
-            }
-            let rows = tx.query(&format!("{ORDER_SELECT} WHERE o.id = $1"), &[&id])?;
-            Ok(models::orders(tx, &rows)?.remove(0))
-        })
+    let mut tx = state.store.tx().await?;
+    let shop = sqlx::query("SELECT name, is_open FROM shops WHERE id = $1 FOR SHARE")
+        .bind(shop_id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or_else(|| ApiError::not_found("This cafe could not be found"))?;
+    if !shop.get::<bool, _>("is_open") {
+        return Err(ApiError::conflict(format!(
+            "{} is closed right now",
+            shop.get::<String, _>("name")
+        )));
+    }
+    let ids: Vec<i64> = items.iter().map(|i| i.0).collect();
+    let products: HashMap<i64, (String, i32, Option<String>, bool)> = sqlx::query(
+        "SELECT id, name, price, image, is_available FROM products WHERE shop_id = $1 AND id = ANY($2)",
+    )
+    .bind(shop_id)
+    .bind(&ids)
+    .fetch_all(&mut *tx)
+    .await?
+    .iter()
+    .map(|r| {
+        (
+            r.get("id"),
+            (
+                r.get("name"),
+                r.get("price"),
+                r.get("image"),
+                r.get("is_available"),
+            ),
+        )
+    })
+    .collect();
+    let mut subtotal: i64 = 0;
+    for (id, qty, _) in &items {
+        let (name, price, _, available) = products
+            .get(id)
+            .ok_or_else(|| ApiError::conflict("An item in your basket is no longer on the menu"))?;
+        if !available {
+            return Err(ApiError::conflict(format!("{name} is sold out")));
+        }
+        subtotal += i64::from(*price) * i64::from(*qty);
+    }
+    let subtotal =
+        i32::try_from(subtotal).map_err(|_| ApiError::invalid("Order total is too large"))?;
+    let total = subtotal;
+    let id = new_order_id();
+    sqlx::query(
+        "INSERT INTO orders (id, shop_id, customer_name, customer_phone, order_type, table_no, note, subtotal, total)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+    )
+    .bind(&id)
+    .bind(shop_id)
+    .bind(&name)
+    .bind(&phone)
+    .bind(&order_type)
+    .bind(&table_no)
+    .bind(&note)
+    .bind(subtotal)
+    .bind(total)
+    .execute(&mut *tx)
+    .await?;
+    for (product_id, qty, item_note) in &items {
+        let (pname, price, image, _) = &products[product_id];
+        sqlx::query(
+            "INSERT INTO order_items (order_id, product_id, name, image, price, qty, note) VALUES ($1, $2, $3, $4, $5, $6, $7)",
+        )
+        .bind(&id)
+        .bind(product_id)
+        .bind(pname)
+        .bind(image)
+        .bind(price)
+        .bind(qty)
+        .bind(item_note)
+        .execute(&mut *tx)
         .await?;
+    }
+    let rows = sqlx::query(&format!("{ORDER_SELECT} WHERE o.id = $1"))
+        .bind(&id)
+        .fetch_all(&mut *tx)
+        .await?;
+    let order = models::orders(tx.as_mut(), &rows).await?.remove(0);
+    tx.commit().await?;
     tracing::info!(order = %order["id"], "order placed");
     Ok((StatusCode::CREATED, Json(order)))
 }
@@ -259,30 +292,28 @@ async fn list_orders(
     if ids.is_empty() {
         return Ok(Json(json!([])));
     }
-    state
-        .store
-        .run(move |tx| {
-            let rows = tx.query(
-                &format!("{ORDER_SELECT} WHERE o.id = ANY($1) ORDER BY o.created_at DESC"),
-                &[&ids],
-            )?;
-            Ok(Json(Value::Array(models::orders(tx, &rows)?)))
-        })
-        .await
+    let rows = sqlx::query(&format!(
+        "{ORDER_SELECT} WHERE o.id = ANY($1) ORDER BY o.created_at DESC"
+    ))
+    .bind(&ids)
+    .fetch_all(state.store.pool())
+    .await?;
+    Ok(Json(Value::Array(
+        models::orders(state.store.pool(), &rows).await?,
+    )))
 }
 
 async fn order_detail(
     State(state): State<AppState>,
     Path(id): Path<String>,
 ) -> ApiResult<Json<Value>> {
-    state
-        .store
-        .run(move |tx| {
-            let rows = tx.query(&format!("{ORDER_SELECT} WHERE o.id = $1"), &[&id])?;
-            models::orders(tx, &rows)?
-                .pop()
-                .map(Json)
-                .ok_or(ApiError::not_found("Order not found"))
-        })
-        .await
+    let rows = sqlx::query(&format!("{ORDER_SELECT} WHERE o.id = $1"))
+        .bind(&id)
+        .fetch_all(state.store.pool())
+        .await?;
+    models::orders(state.store.pool(), &rows)
+        .await?
+        .pop()
+        .map(Json)
+        .ok_or_else(|| ApiError::not_found("Order not found"))
 }

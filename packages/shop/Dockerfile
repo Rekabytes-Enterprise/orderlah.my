@@ -12,7 +12,7 @@ RUN pnpm install --frozen-lockfile
 FROM dependencies AS development
 COPY packages/shop packages/shop
 WORKDIR /app/packages/shop
-CMD ["pnpm", "exec", "next", "dev", "--hostname", "0.0.0.0", "--port", "4932"]
+CMD ["pnpm", "exec", "next", "dev", "--hostname", "0.0.0.0", "--port", "50212"]
 
 FROM dependencies AS build
 COPY packages/shop packages/shop
@@ -20,10 +20,10 @@ RUN pnpm --filter @orderlah/shop build
 
 FROM node:24-bookworm-slim AS runtime
 WORKDIR /app
-ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 HOSTNAME=0.0.0.0 PORT=4932
+ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 HOSTNAME=0.0.0.0 PORT=50212
 COPY --from=build --chown=node:node /app/packages/shop/.next/standalone ./
 COPY --from=build --chown=node:node /app/packages/shop/.next/static ./packages/shop/.next/static
 COPY --from=build --chown=node:node /app/packages/shop/public ./packages/shop/public
 USER node
-EXPOSE 4932
+EXPOSE 50212
 CMD ["node", "packages/shop/server.js"]

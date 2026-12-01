@@ -10,7 +10,6 @@
     "test": "cargo test --workspace --locked",
     "db:bootstrap": "pnpm db:migrate:deploy",
     "db:migrate:deploy": "pnpm --filter @orderlah/db migrate:deploy",
-    "db:migrate:status": "pnpm --filter @orderlah/db migrate:status",
-    "db:seed": "pnpm --filter @orderlah/db seed"
+    "db:migrate:status": "pnpm --filter @orderlah/db migrate:status"
   }
 }

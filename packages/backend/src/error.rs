@@ -44,8 +44,8 @@ impl ApiError {
     }
 }
 
-impl From<postgres::Error> for ApiError {
-    fn from(error: postgres::Error) -> Self {
+impl From<sqlx::Error> for ApiError {
+    fn from(error: sqlx::Error) -> Self {
         tracing::error!(%error, "database query failed");
         Self::storage()
     }

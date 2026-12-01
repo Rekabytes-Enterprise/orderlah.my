@@ -1,9 +1,22 @@
+use openidconnect::{ClientId, ClientSecret, IssuerUrl, RedirectUrl};
 use std::{env, net::SocketAddr, path::PathBuf};
 
 pub struct Shop {
     pub username: String,
     pub password: String,
     pub token_secret: String,
+}
+
+/// Reka Bytes OIDC settings (rekabytes-auth), same contract as Rooxcode's
+/// AccountLogin. None turns Reka sign-in off; the operator password stays.
+pub struct Reka {
+    pub issuer: IssuerUrl,
+    pub client_id: ClientId,
+    pub client_secret: ClientSecret,
+    /// {SHOP_CONSOLE_URL}/auth/callback, registered with the auth service.
+    pub redirect: RedirectUrl,
+    /// True when the console origin is https; sets Secure cookies.
+    pub secure: bool,
 }
 
 pub struct Config {
@@ -13,6 +26,7 @@ pub struct Config {
     pub timezone: String,
     /// None turns the shop API off.
     pub shop: Option<Shop>,
+    pub reka: Option<Reka>,
 }
 
 fn var(name: &str) -> String {
@@ -27,7 +41,7 @@ impl Config {
             _ => return Err("ENV must be development or production".into()),
         };
         let bind = match var("BIND_ADDR").as_str() {
-            "" => "127.0.0.1:4930".to_owned(),
+            "" => "127.0.0.1:50210".to_owned(),
             v => v.to_owned(),
         }
         .parse()
@@ -65,12 +79,68 @@ impl Config {
                 token_secret,
             })
         };
+        let reka = {
+            let issuer = var("REKA_AUTH_ISSUER");
+            let client_id = var("REKA_AUTH_CLIENT_ID");
+            let client_secret = var("REKA_AUTH_CLIENT_SECRET");
+            let console = var("SHOP_CONSOLE_URL");
+            if issuer.is_empty() && client_id.is_empty() && client_secret.is_empty() {
+                None
+            } else {
+                if issuer.is_empty()
+                    || client_id.is_empty()
+                    || client_secret.len() < 32
+                    || console.is_empty()
+                {
+                    return Err(
+                        "Reka sign-in needs REKA_AUTH_ISSUER, REKA_AUTH_CLIENT_ID, a REKA_AUTH_CLIENT_SECRET of 32+ and SHOP_CONSOLE_URL"
+                            .into(),
+                );
+                }
+                let issuer_url =
+                    reqwest::Url::parse(&issuer).map_err(|_| "Invalid REKA_AUTH_ISSUER")?;
+                let console_url =
+                    reqwest::Url::parse(&console).map_err(|_| "Invalid SHOP_CONSOLE_URL")?;
+                for url in [&issuer_url, &console_url] {
+                    let local_http = !production
+                        && url.scheme() == "http"
+                        && matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"));
+                    if url.scheme() != "https" && !local_http {
+                        return Err(
+                            "Reka sign-in requires HTTPS except for local development".into()
+                        );
+                    }
+                    if url.host_str().is_none()
+                        || url.query().is_some()
+                        || url.fragment().is_some()
+                        || !url.username().is_empty()
+                        || url.password().is_some()
+                    {
+                        return Err("Invalid Reka sign-in URL".into());
+                    }
+                }
+                Some(Reka {
+                    issuer: IssuerUrl::new(issuer).map_err(|_| "Invalid REKA_AUTH_ISSUER")?,
+                    client_id: ClientId::new(client_id),
+                    client_secret: ClientSecret::new(client_secret),
+                    redirect: RedirectUrl::new(
+                        console_url
+                            .join("/auth/callback")
+                            .map_err(|_| "Invalid SHOP_CONSOLE_URL")?
+                            .into(),
+                    )
+                    .map_err(|_| "Invalid Reka callback URL")?,
+                    secure: console_url.scheme() == "https",
+                })
+            }
+        };
         Ok(Self {
             bind,
             database_url,
             upload_dir,
             timezone,
             shop,
+            reka,
         })
     }
 }

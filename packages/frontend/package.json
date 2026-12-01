@@ -3,9 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "next dev --hostname 127.0.0.1 --port 4931",
+    "dev": "next dev --hostname 127.0.0.1 --port 50211",
     "build": "next build",
-    "start": "next start --hostname 0.0.0.0 --port 4931",
+    "start": "next start --hostname 0.0.0.0 --port 50211",
     "check": "next typegen && tsc --noEmit"
   },
   "dependencies": {

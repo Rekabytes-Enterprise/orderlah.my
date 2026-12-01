@@ -1,13 +1,24 @@
 import { notFound } from "next/navigation";
 import { LoginForm } from "../../components/LoginForm";
-import { shopConfig, safeEqual } from "../../lib/shop.server";
+import { shopConfig } from "../../lib/shop.server";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Sign in" };
 
-export default async function Page({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+export default async function Page() {
   const config = shopConfig();
-  const { key } = await searchParams;
-  if (!config.configured || typeof key !== "string" || !safeEqual(key, config.urlKey)) notFound();
-  return <LoginForm urlKey={key} />;
+  if (!config.configured) notFound();
+  // Ask the backend whether Reka Bytes sign-in is enabled for this deployment.
+  let reka = false;
+  try {
+    const response = await fetch(`${config.backend}/v1/shop/auth`, {
+      cache: "no-store",
+      redirect: "error",
+      signal: AbortSignal.timeout(3000),
+    });
+    if (response.ok) reka = (await response.json())?.reka === true;
+  } catch {
+    // Backend down: the form below still renders.
+  }
+  return <LoginForm reka={reka} />;
 }

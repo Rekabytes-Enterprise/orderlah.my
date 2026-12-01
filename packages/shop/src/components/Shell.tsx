@@ -14,7 +14,7 @@ const NAV = [
   { href: "/shops", label: "Shops", icon: Store },
 ];
 
-const ShopUrl = createContext("http://localhost:4931");
+const ShopUrl = createContext("http://localhost:50211");
 export const useShopUrl = () => useContext(ShopUrl);
 
 const isActive = (pathname: string, href: string) => (href === "/" ? pathname === "/" : pathname.startsWith(href));

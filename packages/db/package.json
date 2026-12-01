@@ -5,7 +5,6 @@
   "scripts": {
     "migrate:deploy": "cargo run --locked --bin orderlah-db -- migrate deploy",
     "migrate:status": "cargo run --locked --bin orderlah-db -- migrate status",
-    "seed": "cargo run --locked --bin orderlah-db -- seed",
     "check": "cargo clippy --locked -p orderlah-db --all-targets -- -D warnings",
     "test": "cargo test --locked -p orderlah-db",
     "build": "cargo build --release --locked -p orderlah-db"

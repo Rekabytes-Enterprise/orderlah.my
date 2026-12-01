@@ -1,4 +1,5 @@
 use crate::error::{ApiError, ApiResult};
+use sqlx::postgres::PgTransaction;
 
 #[derive(Clone)]
 pub struct Store {
@@ -6,38 +7,27 @@ pub struct Store {
 }
 
 impl Store {
-    /// Applies pending migrations, then opens the connection pool.
+    /// Opens the connection pool, then applies pending migrations: starting
+    /// the backend runs the database forward to the embedded schema.
     pub async fn open(url: &orderlah_db::DatabaseUrl) -> Result<Self, String> {
-        let url = url.clone();
-        let pool = tokio::task::spawn_blocking(move || {
-            let mut c = orderlah_db::connect(&url)?;
-            orderlah_db::migrate(&mut c)?;
-            orderlah_db::pool(&url, 8)
-        })
-        .await
-        .map_err(|_| "Database initialization failed".to_owned())?
-        .map_err(|e| e.to_string())?;
+        let pool = orderlah_db::pool(url, 8).await.map_err(|e| e.to_string())?;
+        // Fail fast on a dead database instead of on the first request.
+        let _probe = pool.acquire().await.map_err(|e| e.to_string())?;
+        orderlah_db::migrate(&pool)
+            .await
+            .map_err(|e| e.to_string())?;
         Ok(Self { pool })
     }
 
-    /// Runs `action` inside one transaction on a blocking thread.
-    pub async fn run<T, F>(&self, action: F) -> ApiResult<T>
-    where
-        T: Send + 'static,
-        F: FnOnce(&mut postgres::Transaction<'_>) -> ApiResult<T> + Send + 'static,
-    {
-        let pool = self.pool.clone();
-        tokio::task::spawn_blocking(move || {
-            let mut c = pool.get().map_err(|error| {
-                tracing::error!(%error, "database pool unavailable");
-                ApiError::storage()
-            })?;
-            let mut tx = c.transaction()?;
-            let value = action(&mut tx)?;
-            tx.commit()?;
-            Ok(value)
+    pub fn pool(&self) -> &orderlah_db::Pool {
+        &self.pool
+    }
+
+    /// Starts one transaction; single-statement reads use `pool()` directly.
+    pub async fn tx(&self) -> ApiResult<PgTransaction<'static>> {
+        self.pool.begin().await.map_err(|error| {
+            tracing::error!(%error, "database pool unavailable");
+            ApiError::storage()
         })
-        .await
-        .map_err(|_| ApiError::storage())?
     }
 }

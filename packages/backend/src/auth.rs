@@ -20,6 +20,8 @@ struct Claims {
     iss: String,
     aud: String,
     jti: String,
+    /// Owning seller; 0 is the platform operator (SHOP_USERNAME).
+    sid: i64,
     iat: i64,
     exp: i64,
 }
@@ -33,7 +35,7 @@ pub fn safe_equal(left: &str, right: &str) -> bool {
     a.verify_slice(&b.finalize().into_bytes()).is_ok()
 }
 
-pub fn issue(secret: &str, now: i64) -> String {
+pub fn issue(secret: &str, now: i64, seller_id: i64) -> String {
     let header = URL_SAFE_NO_PAD.encode(
         serde_json::to_vec(&Header {
             alg: "HS256".into(),
@@ -47,6 +49,7 @@ pub fn issue(secret: &str, now: i64) -> String {
             iss: "orderlah".into(),
             aud: "orderlah-shop".into(),
             jti: uuid::Uuid::new_v4().to_string(),
+            sid: seller_id,
             iat: now,
             exp: now + SESSION_SECONDS,
         })
@@ -61,21 +64,22 @@ pub fn issue(secret: &str, now: i64) -> String {
     )
 }
 
-pub fn verify(token: &str, secret: &str, now: i64) -> bool {
+/// Returns the seller id embedded in a valid token; 0 is the platform operator.
+pub fn verify(token: &str, secret: &str, now: i64) -> Option<i64> {
     if token.len() > 2048 || secret.is_empty() {
-        return false;
+        return None;
     }
     let parts: Vec<_> = token.split('.').collect();
     let [header, payload, signature] = parts.as_slice() else {
-        return false;
+        return None;
     };
     let Ok(signature) = URL_SAFE_NO_PAD.decode(signature) else {
-        return false;
+        return None;
     };
     let mut mac = Signature::new_from_slice(secret.as_bytes()).expect("any key size");
     mac.update(format!("{header}.{payload}").as_bytes());
     if mac.verify_slice(&signature).is_err() {
-        return false;
+        return None;
     }
     let header = URL_SAFE_NO_PAD
         .decode(header)
@@ -86,18 +90,20 @@ pub fn verify(token: &str, secret: &str, now: i64) -> bool {
         .ok()
         .and_then(|v| serde_json::from_slice::<Claims>(&v).ok());
     let (Some(header), Some(claims)) = (header, claims) else {
-        return false;
+        return None;
     };
-    header.alg == "HS256"
+    let ok = header.alg == "HS256"
         && header.typ == "JWT"
         && claims.sub == "shop"
         && claims.iss == "orderlah"
         && claims.aud == "orderlah-shop"
         && uuid::Uuid::parse_str(&claims.jti).is_ok()
+        && claims.sid >= 0
         && claims.iat > 0
         && claims.iat <= now + 30
         && claims.exp > now
-        && claims.exp.checked_sub(claims.iat) == Some(SESSION_SECONDS)
+        && claims.exp.checked_sub(claims.iat) == Some(SESSION_SECONDS);
+    ok.then_some(claims.sid)
 }
 
 #[cfg(test)]
@@ -106,13 +112,19 @@ mod tests {
 
     #[test]
     fn tokens_reject_tampering_expiry_and_other_keys() {
-        let token = issue("fixture-key", 1000);
-        assert!(verify(&token, "fixture-key", 1001));
-        assert!(!verify(&token, "other-key", 1001));
-        assert!(!verify(&token, "fixture-key", 1000 + SESSION_SECONDS));
-        assert!(!verify(&(token + "x"), "fixture-key", 1001));
-        assert!(!verify("a.b.c", "fixture-key", 1001));
+        let token = issue("fixture-key", 1000, 0);
+        assert_eq!(verify(&token, "fixture-key", 1001), Some(0));
+        assert_eq!(verify(&token, "other-key", 1001), None);
+        assert_eq!(verify(&token, "fixture-key", 1000 + SESSION_SECONDS), None);
+        assert_eq!(verify(&(token + "x"), "fixture-key", 1001), None);
+        assert_eq!(verify("a.b.c", "fixture-key", 1001), None);
         assert!(safe_equal("same", "same"));
         assert!(!safe_equal("same", "different"));
+    }
+
+    #[test]
+    fn tokens_carry_the_seller_id() {
+        let token = issue("fixture-key", 1000, 42);
+        assert_eq!(verify(&token, "fixture-key", 1001), Some(42));
     }
 }

@@ -14,17 +14,15 @@ export function shopConfig() {
   if (environment !== "development" && environment !== "production") throw new Error("ENV must be development or production.");
   const production = environment === "production";
   const tokenSecret = process.env.SHOP_TOKEN_SECRET ?? "";
-  const urlKey = process.env.SHOP_URL_KEY ?? "";
-  const backend = new URL(process.env.BACKEND_URL || "http://127.0.0.1:4930");
+  const backend = new URL(process.env.BACKEND_URL || "http://127.0.0.1:50210");
   if (!["http:", "https:"].includes(backend.protocol) || backend.username || backend.password || backend.pathname !== "/")
     throw new Error("BACKEND_URL must be an HTTP(S) origin without credentials.");
-  if (production && (tokenSecret.length < 32 || urlKey.length < 16))
-    throw new Error("Production shop sign-in requires SHOP_TOKEN_SECRET of 32+ and SHOP_URL_KEY of 16+ characters.");
+  if (production && tokenSecret.length < 32)
+    throw new Error("Production shop sign-in requires SHOP_TOKEN_SECRET of 32+ characters.");
   return {
     backend: backend.origin,
     tokenSecret,
-    urlKey,
-    configured: tokenSecret !== "" && urlKey !== "",
+    configured: tokenSecret !== "",
     production,
     cookieName: production ? "__Host-orderlah_shop" : "orderlah_shop",
   };
