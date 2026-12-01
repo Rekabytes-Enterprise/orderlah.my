@@ -1,5 +1,5 @@
 // Admin service worker: installable and fast to reopen. Data is never cached.
-const VERSION = "orderlah-shop-v3";
+const VERSION = "orderlah-shop-v4";
 
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (event) => {

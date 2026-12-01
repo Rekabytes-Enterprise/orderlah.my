@@ -14,7 +14,7 @@ export default function manifest(): MetadataRoute.Manifest {
     theme_color: "#faf8f6",
     // Chrome 135+: the system navigation bar matches the white tab bar.
     // Not in the Next type yet, so it is added through a cast.
-    ...({ navigation_bar_color: "#ffffff" } as Partial<MetadataRoute.Manifest>),
+    ...({ navigation_bar_color: "#faf8f6" } as Partial<MetadataRoute.Manifest>),
     categories: ["food", "shopping"],
     icons: [
       { src: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },

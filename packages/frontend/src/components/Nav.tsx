@@ -42,7 +42,7 @@ export function Nav({ signedIn = false }: { signedIn?: boolean }) {
         </div>
       </header>
       {!hidden && (
-        <nav className="pb-safe fixed inset-x-0 bottom-0 z-30 border-t border-line bg-white md:hidden">
+        <nav className="fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-30 rounded-2xl border border-line bg-white shadow-xl md:hidden">
           <div className="mx-auto grid max-w-md grid-cols-4">
             {TABS.map(({ href, label, icon: Icon }) => {
               const on = active(pathname, href);
