@@ -1,0 +1,62 @@
+# Lint, test and build on every push to main and every pull request.
+# Same gate as the release workflow, minus image publication.
+
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: Rust and web checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:16.14-alpine3.24
+        env:
+          POSTGRES_USER: orderlah_test
+          POSTGRES_PASSWORD: fixture-postgres-only
+          POSTGRES_DB: orderlah_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U orderlah_test -d orderlah_test"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      TEST_DATABASE_URL: postgresql://orderlah_test:fixture-postgres-only@127.0.0.1:5432/orderlah_test?sslmode=disable
+      RUST_TEST_THREADS: 4
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        with:
+          version: 11.9.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - name: Install Rust toolchain
+        run: rustup toolchain install 1.93.1 --profile minimal --component rustfmt --component clippy && rustup default 1.93.1
+      - run: pnpm install --frozen-lockfile
+      - name: Format and strict Rust checks
+        run: cargo fmt --all -- --check && cargo clippy --workspace --locked --all-targets -- -D warnings
+      - name: Web route and type checks
+        run: pnpm --filter @orderlah/frontend check && pnpm --filter @orderlah/shop check
+      - name: Fixture and migration tests
+        run: cargo test --workspace --locked
+      - name: Production web builds
+        run: pnpm --filter @orderlah/frontend build && pnpm --filter @orderlah/shop build
+      - name: Forward migrations apply from empty and repeat safely
+        env:
+          DATABASE_URL: postgresql://orderlah_test:fixture-postgres-only@127.0.0.1:5432/orderlah_test?sslmode=disable
+        run: pnpm db:migrate:deploy && pnpm db:migrate:deploy && pnpm db:migrate:status

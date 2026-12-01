@@ -1,0 +1,53 @@
+use orderlah_backend::{AppState, config::Config, router, store::Store};
+use std::sync::{Arc, Mutex};
+
+#[tokio::main]
+async fn main() {
+    if std::env::args().nth(1).as_deref() == Some("healthcheck") {
+        let ok = std::net::TcpStream::connect(
+            std::env::var("BIND_ADDR").unwrap_or_else(|_| "127.0.0.1:4930".into()),
+        )
+        .is_ok();
+        std::process::exit(if ok { 0 } else { 1 });
+    }
+    let _ = dotenvy::dotenv();
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| "orderlah=info,orderlah_backend=info,tower_http=info".into()),
+        )
+        .init();
+    if let Err(message) = run().await {
+        eprintln!("{message}");
+        std::process::exit(1);
+    }
+}
+
+async fn run() -> Result<(), String> {
+    let config = Config::from_env()?;
+    tokio::fs::create_dir_all(&config.upload_dir)
+        .await
+        .map_err(|_| "Cannot create UPLOAD_DIR".to_owned())?;
+    if config.shop.is_none() {
+        tracing::warn!(
+            "SHOP_USERNAME, SHOP_PASSWORD and SHOP_TOKEN_SECRET are not all set; shop API is off"
+        );
+    }
+    let store = Store::open(&config.database_url).await?;
+    let bind = config.bind;
+    let state = AppState {
+        config: Arc::new(config),
+        store,
+        login_gate: Arc::new(Mutex::new((0, 0))),
+    };
+    let listener = tokio::net::TcpListener::bind(bind)
+        .await
+        .map_err(|e| format!("Cannot bind {bind}: {e}"))?;
+    tracing::info!(address = %bind, "orderlah API listening");
+    axum::serve(listener, router(state))
+        .with_graceful_shutdown(async {
+            let _ = tokio::signal::ctrl_c().await;
+        })
+        .await
+        .map_err(|e| e.to_string())
+}

@@ -1,0 +1,27 @@
+import "server-only";
+import type { Product, Shop, ShopDetail } from "./types";
+
+export function backendOrigin(): string {
+  const value = new URL(process.env.BACKEND_URL || "http://127.0.0.1:4930");
+  if (!["http:", "https:"].includes(value.protocol)) throw new Error("BACKEND_URL must be an HTTP(S) origin.");
+  return value.origin;
+}
+
+async function get<T>(path: string): Promise<T | null> {
+  try {
+    const response = await fetch(backendOrigin() + path, { cache: "no-store", signal: AbortSignal.timeout(8000) });
+    if (response.status === 404) return null;
+    if (!response.ok) throw new Error(`Backend answered ${response.status}`);
+    return (await response.json()) as T;
+  } catch (error) {
+    console.error("backend request failed", path, error);
+    throw new Error("We could not reach the cafe service. Please try again.");
+  }
+}
+
+export const getShops = (q = "") => get<Shop[]>(`/v1/shops?q=${encodeURIComponent(q)}`).then((v) => v ?? []);
+export const getShop = (slug: string) => get<ShopDetail>(`/v1/shops/${encodeURIComponent(slug)}`);
+export const getProducts = (params: { q?: string; featured?: boolean; limit?: number }) =>
+  get<Product[]>(
+    `/v1/products?q=${encodeURIComponent(params.q ?? "")}&featured=${params.featured ? 1 : 0}&limit=${params.limit ?? 40}`,
+  ).then((v) => v ?? []);

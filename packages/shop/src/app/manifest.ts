@@ -1,0 +1,20 @@
+import type { MetadataRoute } from "next";
+
+export default function manifest(): MetadataRoute.Manifest {
+  return {
+    name: "orderlah.my Shop",
+    short_name: "orderlah.my",
+    description: "Manage cafes, menus and incoming orders.",
+    id: "/",
+    start_url: "/orders",
+    scope: "/",
+    display: "standalone",
+    background_color: "#f6f4f2",
+    theme_color: "#1d1a17",
+    icons: [
+      { src: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
+      { src: "/icons/icon-512.png", sizes: "512x512", type: "image/png" },
+      { src: "/icons/maskable-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
+    ],
+  };
+}

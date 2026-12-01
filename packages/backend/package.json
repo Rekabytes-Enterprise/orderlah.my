@@ -1,0 +1,11 @@
+{
+  "name": "@orderlah/backend",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "cargo run --locked --bin orderlah",
+    "build": "cargo build --release --locked -p orderlah-backend",
+    "check": "cargo fmt --all -- --check && cargo clippy --locked -p orderlah-backend --all-targets -- -D warnings",
+    "test": "cargo test --locked -p orderlah-backend"
+  }
+}

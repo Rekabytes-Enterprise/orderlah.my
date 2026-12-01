@@ -1,0 +1,641 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "orderlah.my API",
+    "version": "1.0.0",
+    "description": "All endpoints live under the `/v1` prefix and keep that version in the URL. `/v1/*` is the public customer API. `/v1/shop/*` is the seller API and needs a bearer token from `POST /v1/shop/session`. Prices are integers in sen (RM 1.00 = 100). Errors always come back as `{ \"error\": { \"message\": \"...\" } }`. The customer and shop Next apps proxy these routes same-origin as `/api/v1/*` and `/api/v1/shop/*`; the browser never calls the backend directly."
+  },
+  "servers": [
+    { "url": "http://127.0.0.1:4930", "description": "Local backend" }
+  ],
+  "security": [],
+  "tags": [
+    { "name": "catalog", "description": "Public shop and product browsing (customer app)" },
+    { "name": "orders", "description": "Public order lookup and placement (customer app)" },
+    { "name": "shop", "description": "Seller console endpoints (shop app), bearer token required" },
+    { "name": "meta", "description": "Health and documentation" }
+  ],
+  "paths": {
+    "/readyz": {
+      "get": {
+        "tags": ["meta"],
+        "summary": "Liveness probe",
+        "operationId": "readyz",
+        "responses": {
+          "200": {
+            "description": "Service is up.",
+            "content": { "application/json": { "schema": { "type": "object", "properties": { "ok": { "type": "boolean" } }, "required": ["ok"] } } }
+          }
+        }
+      }
+    },
+    "/openapi.json": {
+      "get": {
+        "tags": ["meta"],
+        "summary": "This document",
+        "operationId": "openapiJson",
+        "responses": { "200": { "description": "The OpenAPI 3.1 spec.", "content": { "application/json": { "schema": { "type": "object" } } } } }
+      }
+    },
+    "/docs": {
+      "get": {
+        "tags": ["meta"],
+        "summary": "Interactive API reference",
+        "operationId": "docs",
+        "responses": { "200": { "description": "Scalar API reference HTML page.", "content": { "text/html": { "schema": { "type": "string" } } } } }
+      }
+    },
+
+    "/v1/shops": {
+      "get": {
+        "tags": ["catalog"],
+        "summary": "List shops",
+        "description": "Shops ordered by open state, then rating, then name. `q` matches shop name, tagline or any product name.",
+        "operationId": "listShops",
+        "parameters": [
+          { "$ref": "#/components/parameters/Q" },
+          { "name": "featured", "in": "query", "required": false, "schema": { "type": "string", "enum": ["1"] }, "description": "Accepted for parity with /v1/products; ignored here." }
+        ],
+        "responses": {
+          "200": { "description": "Shops.", "content": { "application/json": { "schema": { "type": "array", "items": { "$ref": "#/components/schemas/Shop" } } } } },
+          "503": { "$ref": "#/components/responses/Storage" }
+        }
+      }
+    },
+    "/v1/shops/{slug}": {
+      "get": {
+        "tags": ["catalog"],
+        "summary": "Shop detail with menu",
+        "description": "Returns the shop plus its `categories` and `products` arrays.",
+        "operationId": "shopDetail",
+        "parameters": [{ "name": "slug", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "responses": {
+          "200": {
+            "description": "Shop with menu.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    { "$ref": "#/components/schemas/Shop" },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "categories": { "type": "array", "items": { "$ref": "#/components/schemas/Category" } },
+                        "products": { "type": "array", "items": { "$ref": "#/components/schemas/Product" } }
+                      },
+                      "required": ["categories", "products"]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "503": { "$ref": "#/components/responses/Storage" }
+        }
+      }
+    },
+    "/v1/products": {
+      "get": {
+        "tags": ["catalog"],
+        "summary": "Search products across open shops",
+        "description": "Only available products of open shops. `q` matches product name, description or category name.",
+        "operationId": "listProducts",
+        "parameters": [
+          { "$ref": "#/components/parameters/Q" },
+          { "name": "featured", "in": "query", "required": false, "schema": { "type": "string", "enum": ["1"] }, "description": "Set to 1 to keep only featured products." },
+          { "name": "limit", "in": "query", "required": false, "schema": { "type": "integer", "minimum": 1, "maximum": 100, "default": 40 } }
+        ],
+        "responses": {
+          "200": { "description": "Products.", "content": { "application/json": { "schema": { "type": "array", "items": { "$ref": "#/components/schemas/Product" } } } } },
+          "503": { "$ref": "#/components/responses/Storage" }
+        }
+      }
+    },
+    "/v1/orders": {
+      "get": {
+        "tags": ["orders"],
+        "summary": "Look orders up by id",
+        "description": "Bulk status poll for the customer's own orders. Unknown ids are skipped; at most 50 ids are read.",
+        "operationId": "listOrders",
+        "parameters": [
+          { "name": "ids", "in": "query", "required": true, "schema": { "type": "string" }, "description": "Comma-separated order ids, e.g. CF-AB12CD,CF-EF34GH." }
+        ],
+        "responses": {
+          "200": { "description": "Matching orders, newest first.", "content": { "application/json": { "schema": { "type": "array", "items": { "$ref": "#/components/schemas/Order" } } } } },
+          "503": { "$ref": "#/components/responses/Storage" }
+        }
+      },
+      "post": {
+        "tags": ["orders"],
+        "summary": "Place an order",
+        "description": "Totals are computed server-side from current prices. Payment is at the counter. The shop must be open and every product must belong to it and be available.",
+        "operationId": "createOrder",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/OrderInput" } } } },
+        "responses": {
+          "201": { "description": "Order accepted.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Order" } } } },
+          "400": { "$ref": "#/components/responses/Invalid" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "409": { "description": "Shop closed, product sold out or removed from the menu.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "503": { "$ref": "#/components/responses/Storage" }
+        }
+      }
+    },
+    "/v1/orders/{id}": {
+      "get": {
+        "tags": ["orders"],
+        "summary": "One order with its items",
+        "operationId": "orderDetail",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "pattern": "^CF-[A-Z0-9]{6}$" } }],
+        "responses": {
+          "200": { "description": "The order.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Order" } } } },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "503": { "$ref": "#/components/responses/Storage" }
+        }
+      }
+    },
+
+    "/v1/shop/session": {
+      "post": {
+        "tags": ["shop"],
+        "summary": "Sign in as the shop owner",
+        "description": "Checks the credentials from SHOP_USERNAME / SHOP_PASSWORD. Ten attempts per minute across the service; wrong credentials answer after a 400 ms delay. The token is a bearer credential for every other /v1/shop endpoint and lasts 8 hours.",
+        "operationId": "shopLogin",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/LoginInput" } } } },
+        "responses": {
+          "200": { "description": "Token issued.", "content": { "application/json": { "schema": { "type": "object", "properties": { "token": { "type": "string" } }, "required": ["token"] } } } },
+          "401": { "description": "Wrong username or password.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "404": { "description": "Shop credentials are not configured; the whole /v1/shop tree is off.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "429": { "description": "Too many sign-in attempts.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      },
+      "get": {
+        "tags": ["shop"],
+        "summary": "Check the current token",
+        "security": [{ "ShopToken": [] }],
+        "operationId": "shopSession",
+        "responses": {
+          "200": { "description": "Still signed in.", "content": { "application/json": { "schema": { "type": "object", "properties": { "authenticated": { "type": "boolean", "const": true } }, "required": ["authenticated"] } } } },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      }
+    },
+    "/v1/shop/overview": {
+      "get": {
+        "tags": ["shop"],
+        "summary": "Dashboard numbers",
+        "description": "Today's orders and revenue (in the SHOP_TIMEZONE day boundary), active and pending counts, the 7-day revenue series, top products and the six most recent orders.",
+        "security": [{ "ShopToken": [] }],
+        "operationId": "shopOverview",
+        "responses": {
+          "200": { "description": "Overview.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Overview" } } } },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      }
+    },
+    "/v1/shop/uploads": {
+      "post": {
+        "tags": ["shop"],
+        "summary": "Upload an image",
+        "description": "multipart/form-data with a `file` field. Max 5 MB. The real type is read from the file bytes: JPG, PNG, WebP, GIF or AVIF. Returns the path to store in a `logo`, `cover` or `image` field.",
+        "security": [{ "ShopToken": [] }],
+        "operationId": "shopUpload",
+        "requestBody": {
+          "required": true,
+          "content": { "multipart/form-data": { "schema": { "type": "object", "properties": { "file": { "type": "string", "format": "binary" } }, "required": ["file"] } } }
+        },
+        "responses": {
+          "201": { "description": "Stored.", "content": { "application/json": { "schema": { "type": "object", "properties": { "url": { "type": "string", "example": "/uploads/6f1c...b2.png" } }, "required": ["url"] } } } },
+          "400": { "$ref": "#/components/responses/Invalid" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "413": { "description": "Image over 5 MB.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/v1/shop/shops": {
+      "get": {
+        "tags": ["shop"],
+        "summary": "List all shops",
+        "security": [{ "ShopToken": [] }],
+        "operationId": "shopListShops",
+        "responses": {
+          "200": { "description": "Shops by name, including closed ones.", "content": { "application/json": { "schema": { "type": "array", "items": { "$ref": "#/components/schemas/Shop" } } } } },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      },
+      "post": {
+        "tags": ["shop"],
+        "summary": "Create a shop",
+        "description": "The slug is generated from the name when omitted and made unique with a numeric suffix.",
+        "security": [{ "ShopToken": [] }],
+        "operationId": "shopCreateShop",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ShopInput" } } } },
+        "responses": {
+          "201": { "description": "Created shop.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Shop" } } } },
+          "400": { "$ref": "#/components/responses/Invalid" },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      }
+    },
+    "/v1/shop/shops/{id}": {
+      "get": {
+        "tags": ["shop"],
+        "summary": "Get one shop",
+        "security": [{ "ShopToken": [] }],
+        "operationId": "shopGetShop",
+        "parameters": [{ "$ref": "#/components/parameters/Id" }],
+        "responses": {
+          "200": { "description": "The shop.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Shop" } } } },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      },
+      "put": {
+        "tags": ["shop"],
+        "summary": "Replace a shop",
+        "security": [{ "ShopToken": [] }],
+        "operationId": "shopUpdateShop",
+        "parameters": [{ "$ref": "#/components/parameters/Id" }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ShopInput" } } } },
+        "responses": {
+          "200": { "description": "Updated shop.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Shop" } } } },
+          "400": { "$ref": "#/components/responses/Invalid" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      },
+      "delete": {
+        "tags": ["shop"],
+        "summary": "Delete a shop",
+        "description": "Cascades to its categories, products and orders.",
+        "security": [{ "ShopToken": [] }],
+        "operationId": "shopDeleteShop",
+        "parameters": [{ "$ref": "#/components/parameters/Id" }],
+        "responses": {
+          "204": { "description": "Deleted." },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      }
+    },
+    "/v1/shop/shops/{id}/categories": {
+      "get": {
+        "tags": ["shop"],
+        "summary": "List a shop's categories",
+        "security": [{ "ShopToken": [] }],
+        "operationId": "shopListCategories",
+        "parameters": [{ "$ref": "#/components/parameters/Id" }],
+        "responses": {
+          "200": { "description": "Categories by sort order.", "content": { "application/json": { "schema": { "type": "array", "items": { "$ref": "#/components/schemas/Category" } } } } },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      },
+      "post": {
+        "tags": ["shop"],
+        "summary": "Add a category",
+        "description": "Appended after the current highest sort value when `sort` is omitted.",
+        "security": [{ "ShopToken": [] }],
+        "operationId": "shopCreateCategory",
+        "parameters": [{ "$ref": "#/components/parameters/Id" }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CategoryInput" } } } },
+        "responses": {
+          "201": { "description": "Created category.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Category" } } } },
+          "400": { "$ref": "#/components/responses/Invalid" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/v1/shop/categories/{id}": {
+      "put": {
+        "tags": ["shop"],
+        "summary": "Rename or reorder a category",
+        "security": [{ "ShopToken": [] }],
+        "operationId": "shopUpdateCategory",
+        "parameters": [{ "$ref": "#/components/parameters/Id" }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CategoryInput" } } } },
+        "responses": {
+          "200": { "description": "Updated category.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Category" } } } },
+          "400": { "$ref": "#/components/responses/Invalid" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      },
+      "delete": {
+        "tags": ["shop"],
+        "summary": "Delete a category",
+        "description": "Products in it fall back to no category.",
+        "security": [{ "ShopToken": [] }],
+        "operationId": "shopDeleteCategory",
+        "parameters": [{ "$ref": "#/components/parameters/Id" }],
+        "responses": {
+          "204": { "description": "Deleted." },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      }
+    },
+    "/v1/shop/products": {
+      "get": {
+        "tags": ["shop"],
+        "summary": "List products",
+        "description": "Includes unavailable products, unlike `/v1/products`.",
+        "security": [{ "ShopToken": [] }],
+        "operationId": "shopListProducts",
+        "parameters": [
+          { "name": "shopId", "in": "query", "required": false, "schema": { "type": "integer", "format": "int64", "default": 0 }, "description": "0 keeps every shop." },
+          { "$ref": "#/components/parameters/Q" }
+        ],
+        "responses": {
+          "200": { "description": "Products.", "content": { "application/json": { "schema": { "type": "array", "items": { "$ref": "#/components/schemas/Product" } } } } },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      },
+      "post": {
+        "tags": ["shop"],
+        "summary": "Create a product",
+        "security": [{ "ShopToken": [] }],
+        "operationId": "shopCreateProduct",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ProductInput" } } } },
+        "responses": {
+          "201": { "description": "Created product.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Product" } } } },
+          "400": { "$ref": "#/components/responses/Invalid" },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      }
+    },
+    "/v1/shop/products/{id}": {
+      "put": {
+        "tags": ["shop"],
+        "summary": "Replace a product",
+        "security": [{ "ShopToken": [] }],
+        "operationId": "shopUpdateProduct",
+        "parameters": [{ "$ref": "#/components/parameters/Id" }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ProductInput" } } } },
+        "responses": {
+          "200": { "description": "Updated product.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Product" } } } },
+          "400": { "$ref": "#/components/responses/Invalid" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      },
+      "patch": {
+        "tags": ["shop"],
+        "summary": "Toggle availability or featuring",
+        "security": [{ "ShopToken": [] }],
+        "operationId": "shopToggleProduct",
+        "parameters": [{ "$ref": "#/components/parameters/Id" }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ProductToggle" } } } },
+        "responses": {
+          "200": { "description": "Updated product.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Product" } } } },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      },
+      "delete": {
+        "tags": ["shop"],
+        "summary": "Delete a product",
+        "security": [{ "ShopToken": [] }],
+        "operationId": "shopDeleteProduct",
+        "parameters": [{ "$ref": "#/components/parameters/Id" }],
+        "responses": {
+          "204": { "description": "Deleted. Order history keeps the item snapshot." },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      }
+    },
+    "/v1/shop/orders": {
+      "get": {
+        "tags": ["shop"],
+        "summary": "List incoming orders",
+        "security": [{ "ShopToken": [] }],
+        "operationId": "shopListOrders",
+        "parameters": [
+          { "name": "status", "in": "query", "required": false, "schema": { "type": "string", "enum": ["", "active", "pending", "preparing", "ready", "completed", "cancelled"], "default": "" }, "description": "`active` means pending, preparing or ready." },
+          { "name": "shopId", "in": "query", "required": false, "schema": { "type": "integer", "format": "int64", "default": 0 }, "description": "0 keeps every shop." }
+        ],
+        "responses": {
+          "200": { "description": "Up to 200 orders, newest first.", "content": { "application/json": { "schema": { "type": "array", "items": { "$ref": "#/components/schemas/Order" } } } } },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      }
+    },
+    "/v1/shop/orders/{id}": {
+      "patch": {
+        "tags": ["shop"],
+        "summary": "Move an order along",
+        "description": "Set `status` and/or `paymentStatus`. Only the given fields change; `updated_at` moves.",
+        "security": [{ "ShopToken": [] }],
+        "operationId": "shopUpdateOrder",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/OrderUpdate" } } } },
+        "responses": {
+          "200": { "description": "Updated order.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Order" } } } },
+          "400": { "$ref": "#/components/responses/Invalid" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "ShopToken": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "The token from POST /v1/shop/session. HS256-signed, 8-hour lifetime, sent as `Authorization: Bearer <token>`. The shop Next app stores it in an httpOnly cookie and attaches it server-side."
+      }
+    },
+    "parameters": {
+      "Q": { "name": "q", "in": "query", "required": false, "schema": { "type": "string", "maxLength": 80 }, "description": "Case-insensitive contains search." },
+      "Id": { "name": "id", "in": "path", "required": true, "schema": { "type": "integer", "format": "int64" } }
+    },
+    "responses": {
+      "Invalid": { "description": "Validation failed.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+      "Unauthorized": { "description": "Missing, expired or invalid bearer token.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+      "NotFound": { "description": "No such resource.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+      "Storage": { "description": "The database is unavailable.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+    },
+    "schemas": {
+      "Error": {
+        "type": "object",
+        "properties": { "error": { "type": "object", "properties": { "message": { "type": "string" } }, "required": ["message"] } },
+        "required": ["error"]
+      },
+      "Shop": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "integer", "format": "int64" },
+          "slug": { "type": "string" },
+          "name": { "type": "string" },
+          "tagline": { "type": "string" },
+          "description": { "type": "string" },
+          "logo": { "type": ["string", "null"] },
+          "cover": { "type": ["string", "null"] },
+          "address": { "type": "string" },
+          "phone": { "type": "string" },
+          "hours": { "type": "string" },
+          "prepTimeMin": { "type": "integer", "minimum": 1, "maximum": 180 },
+          "rating": { "type": "number" },
+          "isOpen": { "type": "boolean" },
+          "productCount": { "type": ["integer", "null"], "format": "int64" },
+          "createdAt": { "type": "integer", "format": "int64", "description": "Unix seconds." }
+        },
+        "required": ["id", "slug", "name", "tagline", "description", "address", "phone", "hours", "prepTimeMin", "rating", "isOpen", "createdAt"]
+      },
+      "Category": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "integer", "format": "int64" },
+          "shopId": { "type": "integer", "format": "int64" },
+          "name": { "type": "string" },
+          "sort": { "type": "integer" }
+        },
+        "required": ["id", "shopId", "name", "sort"]
+      },
+      "Product": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "integer", "format": "int64" },
+          "shopId": { "type": "integer", "format": "int64" },
+          "categoryId": { "type": ["integer", "null"], "format": "int64" },
+          "categoryName": { "type": ["string", "null"] },
+          "shopName": { "type": "string" },
+          "shopSlug": { "type": "string" },
+          "name": { "type": "string" },
+          "description": { "type": "string" },
+          "price": { "type": "integer", "minimum": 0, "maximum": 1000000, "description": "Sen. RM 6.50 is 650." },
+          "image": { "type": ["string", "null"] },
+          "isAvailable": { "type": "boolean" },
+          "isFeatured": { "type": "boolean" },
+          "createdAt": { "type": "integer", "format": "int64" }
+        },
+        "required": ["id", "shopId", "name", "description", "price", "isAvailable", "isFeatured", "createdAt"]
+      },
+      "OrderItem": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "integer", "format": "int64" },
+          "productId": { "type": ["integer", "null"], "format": "int64" },
+          "name": { "type": "string", "description": "Name at order time; survives product edits and deletes." },
+          "image": { "type": ["string", "null"] },
+          "price": { "type": "integer", "description": "Sen at order time." },
+          "qty": { "type": "integer", "minimum": 1, "maximum": 50 },
+          "note": { "type": "string" }
+        },
+        "required": ["id", "name", "price", "qty", "note"]
+      },
+      "Order": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string", "example": "CF-K3M8PA", "description": "CF- plus 6 characters from an ambiguity-free alphabet." },
+          "shopId": { "type": "integer", "format": "int64" },
+          "shopName": { "type": "string" },
+          "shopSlug": { "type": "string" },
+          "shopLogo": { "type": ["string", "null"] },
+          "shopAddress": { "type": "string" },
+          "prepTimeMin": { "type": "integer" },
+          "customerName": { "type": "string" },
+          "customerPhone": { "type": "string" },
+          "type": { "type": "string", "enum": ["pickup", "dine_in"] },
+          "tableNo": { "type": ["string", "null"] },
+          "note": { "type": "string" },
+          "subtotal": { "type": "integer", "description": "Sen, computed server-side." },
+          "total": { "type": "integer", "description": "Sen." },
+          "status": { "type": "string", "enum": ["pending", "preparing", "ready", "completed", "cancelled"] },
+          "paymentMethod": { "type": "string", "enum": ["counter"] },
+          "paymentStatus": { "type": "string", "enum": ["unpaid", "paid"] },
+          "createdAt": { "type": "integer", "format": "int64" },
+          "updatedAt": { "type": "integer", "format": "int64" },
+          "items": { "type": "array", "items": { "$ref": "#/components/schemas/OrderItem" } }
+        },
+        "required": ["id", "shopId", "shopName", "shopSlug", "customerName", "customerPhone", "type", "status", "paymentMethod", "paymentStatus", "createdAt", "updatedAt", "items"]
+      },
+      "OrderInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "shopId": { "type": "integer", "format": "int64" },
+          "customerName": { "type": "string", "maxLength": 80 },
+          "customerPhone": { "type": "string", "maxLength": 20, "description": "At least 7 digits." },
+          "type": { "type": "string", "enum": ["pickup", "dine_in"] },
+          "tableNo": { "type": ["string", "null"], "maxLength": 10, "description": "Required for dine_in, dropped for pickup." },
+          "note": { "type": "string", "maxLength": 300 },
+          "items": { "type": "array", "minItems": 1, "maxItems": 50, "items": { "type": "object", "additionalProperties": false, "properties": { "productId": { "type": "integer", "format": "int64" }, "qty": { "type": "integer", "minimum": 1, "maximum": 50 }, "note": { "type": "string", "maxLength": 200 } }, "required": ["productId", "qty"] } }
+        },
+        "required": ["shopId", "customerName", "customerPhone", "type", "items"]
+      },
+      "LoginInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": { "username": { "type": "string" }, "password": { "type": "string" } },
+        "required": ["username", "password"]
+      },
+      "ShopInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": { "type": "string", "maxLength": 80 },
+          "slug": { "type": "string", "description": "Generated from the name when blank." },
+          "tagline": { "type": "string", "maxLength": 120 },
+          "description": { "type": "string", "maxLength": 1000 },
+          "logo": { "type": ["string", "null"], "description": "An /uploads/... path or an https:// link." },
+          "cover": { "type": ["string", "null"] },
+          "address": { "type": "string", "maxLength": 200 },
+          "phone": { "type": "string", "maxLength": 30 },
+          "hours": { "type": "string", "maxLength": 120 },
+          "prepTimeMin": { "type": "integer", "minimum": 1, "maximum": 180, "default": 15 },
+          "isOpen": { "type": "boolean", "default": true }
+        },
+        "required": ["name"]
+      },
+      "CategoryInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": { "name": { "type": "string", "maxLength": 50 }, "sort": { "type": ["integer", "null"] } },
+        "required": ["name"]
+      },
+      "ProductInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "shopId": { "type": "integer", "format": "int64" },
+          "categoryId": { "type": ["integer", "null"], "format": "int64", "description": "Must belong to the same shop." },
+          "name": { "type": "string", "maxLength": 80 },
+          "description": { "type": "string", "maxLength": 500 },
+          "price": { "type": "integer", "minimum": 0, "maximum": 1000000, "description": "Sen." },
+          "image": { "type": ["string", "null"] },
+          "isAvailable": { "type": "boolean", "default": true },
+          "isFeatured": { "type": "boolean", "default": false }
+        },
+        "required": ["shopId", "name", "price"]
+      },
+      "ProductToggle": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": { "isAvailable": { "type": ["boolean", "null"] }, "isFeatured": { "type": ["boolean", "null"] } }
+      },
+      "OrderUpdate": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "status": { "type": ["string", "null"], "enum": ["pending", "preparing", "ready", "completed", "cancelled"] },
+          "paymentStatus": { "type": ["string", "null"], "enum": ["unpaid", "paid"] }
+        }
+      },
+      "Overview": {
+        "type": "object",
+        "properties": {
+          "todayOrders": { "type": "integer", "format": "int64" },
+          "todayRevenue": { "type": "integer", "format": "int64", "description": "Sen, cancelled orders excluded." },
+          "activeOrders": { "type": "integer", "format": "int64" },
+          "pendingOrders": { "type": "integer", "format": "int64" },
+          "productCount": { "type": "integer", "format": "int64" },
+          "shopCount": { "type": "integer", "format": "int64" },
+          "week": { "type": "array", "items": { "type": "object", "properties": { "day": { "type": "string", "format": "date" }, "revenue": { "type": "integer", "format": "int64" }, "orders": { "type": "integer", "format": "int64" } }, "required": ["day", "revenue", "orders"] } },
+          "topProducts": { "type": "array", "items": { "type": "object", "properties": { "name": { "type": "string" }, "qty": { "type": "integer", "format": "int64" }, "revenue": { "type": "integer", "format": "int64" } }, "required": ["name", "qty", "revenue"] } },
+          "recentOrders": { "type": "array", "items": { "$ref": "#/components/schemas/Order" } }
+        },
+        "required": ["todayOrders", "todayRevenue", "activeOrders", "pendingOrders", "productCount", "shopCount", "week", "topProducts", "recentOrders"]
+      }
+    }
+  }
+}

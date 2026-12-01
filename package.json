@@ -1,0 +1,16 @@
+{
+  "name": "orderlah.my",
+  "private": true,
+  "packageManager": "pnpm@11.9.0",
+  "version": "0.1.0",
+  "scripts": {
+    "dev": "pnpm -r --parallel dev",
+    "build": "pnpm -r build",
+    "check": "pnpm -r check",
+    "test": "cargo test --workspace --locked",
+    "db:bootstrap": "pnpm db:migrate:deploy",
+    "db:migrate:deploy": "pnpm --filter @orderlah/db migrate:deploy",
+    "db:migrate:status": "pnpm --filter @orderlah/db migrate:status",
+    "db:seed": "pnpm --filter @orderlah/db seed"
+  }
+}

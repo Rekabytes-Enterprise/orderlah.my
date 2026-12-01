@@ -1,0 +1,19 @@
+[package]
+name = "orderlah-db"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[features]
+test-support = []
+
+[dependencies]
+postgres = "0.19.14"
+postgres-native-tls = "0.5.3"
+native-tls = "0.2.14"
+r2d2 = "0.8.10"
+r2d2_postgres = "0.18.2"
+url = "2"
+sha2 = "0.10.9"
+dotenvy = "0.15.7"

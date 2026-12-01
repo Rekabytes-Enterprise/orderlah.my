@@ -1,0 +1,52 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: var(--font-jakarta), ui-sans-serif, system-ui, sans-serif;
+  --color-brand-50: #fff4ed;
+  --color-brand-100: #ffe6d5;
+  --color-brand-200: #fecaaa;
+  --color-brand-500: #f9622b;
+  --color-brand-600: #ea4b12;
+  --color-brand-700: #c2390d;
+  --color-ink: #1d1a17;
+  --color-mute: #78716c;
+  --color-line: #ece8e4;
+  --color-canvas: #faf8f6;
+  --shadow-card: 0 1px 2px rgb(28 25 23 / 0.04), 0 4px 16px rgb(28 25 23 / 0.06);
+  --shadow-float: 0 8px 30px rgb(28 25 23 / 0.18);
+  --animate-sheet: sheet 260ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  --animate-fade: fade 200ms ease-out;
+  --animate-pop: pop 260ms cubic-bezier(0.2, 0.8, 0.2, 1.2);
+}
+
+@keyframes sheet {
+  from { transform: translateY(24px); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+@keyframes fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes pop {
+  0% { transform: scale(0.9); opacity: 0; }
+  100% { transform: none; opacity: 1; }
+}
+
+html {
+  -webkit-tap-highlight-color: transparent;
+  scroll-padding-top: 7.5rem;
+}
+body {
+  @apply bg-canvas text-ink antialiased;
+}
+.no-scrollbar::-webkit-scrollbar { display: none; }
+.no-scrollbar { scrollbar-width: none; }
+.pb-safe { padding-bottom: max(env(safe-area-inset-bottom), 0px); }
+@layer components {
+.input {
+  @apply w-full rounded-xl border border-line bg-white px-4 py-3 text-[15px] outline-none transition placeholder:text-stone-400 focus:border-brand-500 focus:ring-4 focus:ring-brand-500/10;
+}
+.btn-primary {
+  @apply inline-flex items-center justify-center gap-2 rounded-2xl bg-brand-500 px-5 py-3.5 font-semibold text-white shadow-[0_6px_20px_-6px_rgb(249_98_43/0.6)] transition hover:bg-brand-600 active:scale-[0.98] disabled:cursor-not-allowed disabled:bg-stone-300 disabled:shadow-none;
+}
+}

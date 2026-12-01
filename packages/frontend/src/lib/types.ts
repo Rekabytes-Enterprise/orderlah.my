@@ -1,0 +1,60 @@
+export type Shop = {
+  id: number;
+  slug: string;
+  name: string;
+  tagline: string;
+  description: string;
+  logo: string | null;
+  cover: string | null;
+  address: string;
+  phone: string;
+  hours: string;
+  prepTimeMin: number;
+  rating: number;
+  isOpen: boolean;
+  productCount: number | null;
+};
+
+export type Category = { id: number; shopId: number; name: string; sort: number };
+
+export type Product = {
+  id: number;
+  shopId: number;
+  shopName: string;
+  shopSlug: string;
+  categoryId: number | null;
+  categoryName: string | null;
+  name: string;
+  description: string;
+  price: number;
+  image: string | null;
+  isAvailable: boolean;
+  isFeatured: boolean;
+};
+
+export type ShopDetail = Shop & { categories: Category[]; products: Product[] };
+
+export type OrderStatus = "pending" | "preparing" | "ready" | "completed" | "cancelled";
+
+export type Order = {
+  id: string;
+  shopId: number;
+  shopName: string;
+  shopSlug: string;
+  shopLogo: string | null;
+  shopAddress: string;
+  prepTimeMin: number;
+  customerName: string;
+  customerPhone: string;
+  type: "pickup" | "dine_in";
+  tableNo: string | null;
+  note: string;
+  subtotal: number;
+  total: number;
+  status: OrderStatus;
+  paymentMethod: string;
+  paymentStatus: "unpaid" | "paid";
+  createdAt: number;
+  updatedAt: number;
+  items: { id: number; productId: number | null; name: string; image: string | null; price: number; qty: number; note: string }[];
+};
