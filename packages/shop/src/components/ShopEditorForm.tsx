@@ -10,11 +10,11 @@ import { ImageField } from "./ImageField";
 import { Confirm, ErrorNote, Toggle } from "./ui";
 import { useShopUrl } from "./Shell";
 
-const EMPTY: ShopDraft = { name: "", slug: "", tagline: "", description: "", logo: null, cover: null, address: "", phone: "", hours: "", prepTimeMin: 15, isOpen: true, paymentQr: null };
+const EMPTY: ShopDraft = { name: "", slug: "", tagline: "", description: "", logo: null, cover: null, address: "", district: "", wazeUrl: null, phone: "", hours: "", prepTimeMin: 15, isOpen: true, paymentQr: null };
 
 const draftFrom = (s: Shop): ShopDraft => ({
   name: s.name, slug: s.slug, tagline: s.tagline, description: s.description,
-  logo: s.logo, cover: s.cover, address: s.address, phone: s.phone, hours: s.hours,
+  logo: s.logo, cover: s.cover, address: s.address, district: s.district, wazeUrl: s.wazeUrl, phone: s.phone, hours: s.hours,
   prepTimeMin: s.prepTimeMin, isOpen: s.isOpen, paymentQr: s.paymentQr,
 });
 
@@ -112,6 +112,11 @@ export function ShopEditorForm({ id, isNew = false, initialShop, initialCategori
                 <input id="s-addr" className="input" value={shop.address} onChange={(e) => set("address", e.target.value)} maxLength={200} />
               </div>
               <div>
+                <label className="label" htmlFor="s-district">Area / district</label>
+                <input id="s-district" className="input" value={shop.district} onChange={(e) => set("district", e.target.value)} maxLength={60} placeholder="e.g. Bangsar, KLCC" />
+                <p className="mt-1 text-xs text-mute">Shown on your card and lets customers browse by area.</p>
+              </div>
+              <div>
                 <label className="label" htmlFor="s-phone">Phone</label>
                 <input id="s-phone" className="input" value={shop.phone} onChange={(e) => set("phone", e.target.value)} maxLength={30} type="tel" />
               </div>
@@ -123,6 +128,11 @@ export function ShopEditorForm({ id, isNew = false, initialShop, initialCategori
                 <label className="label" htmlFor="s-prep">Usual prep time (minutes)</label>
                 <input id="s-prep" className="input" value={prep} onChange={(e) => { setSaved(false); setPrep(e.target.value.replace(/\D/g, "")); }} inputMode="numeric" required />
               </div>
+            </div>
+            <div>
+              <label className="label" htmlFor="s-waze">Waze link (optional)</label>
+              <input id="s-waze" className="input" value={shop.wazeUrl ?? ""} onChange={(e) => set("wazeUrl", e.target.value || null)} maxLength={300} placeholder="Paste a Waze link, or just your street address" />
+              <p className="mt-1 text-xs text-mute">Customers get an “Open in Waze” button. Leave blank to fall back to Google Maps.</p>
             </div>
             <label className="flex items-center justify-between gap-4 rounded-2xl bg-stone-50 p-4">
               <span><span className="block text-sm font-semibold">Taking orders</span><span className="text-xs text-mute">Customers can browse a closed shop but cannot check out</span></span>

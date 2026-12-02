@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { ArrowRight, Croissant, CupSoda, Leaf, MapPin, Search, Coffee, CakeSlice, Egg, Sparkles, Clock3, Wallet } from "lucide-react";
-import { getProducts, getShops } from "../lib/server";
+import { getDistricts, getProducts, getShops } from "../lib/server";
 import { ShopCard } from "../components/ShopCard";
 import { ProductTile } from "../components/ProductTile";
 import { Logo } from "../components/Logo";
@@ -22,17 +22,22 @@ const PROMOS = [
   { title: "Fresh bakes every morning", body: "Croissants out of the oven from 7:30 AM.", icon: Sparkles, bg: "from-amber-500 to-orange-600" },
 ];
 
-export default async function Home() {
-  const [shops, featured] = await Promise.all([getShops(), getProducts({ featured: true, limit: 12 })]);
+export default async function Home({ searchParams }: { searchParams: Promise<{ district?: string }> }) {
+  const district = ((await searchParams).district ?? "").slice(0, 60);
+  const [shops, featured, districts] = await Promise.all([
+    getShops("", district),
+    getProducts({ featured: true, limit: 12 }),
+    getDistricts(),
+  ]);
   return (
     <main className="mx-auto max-w-6xl pb-28 md:px-6 md:pb-16">
       {/* Mobile header */}
       <section className="bg-gradient-to-b from-brand-50 to-canvas px-5 pt-[max(env(safe-area-inset-top),1rem)] pb-2 md:hidden">
         <div className="flex items-center justify-between py-2">
           <Logo />
-          <span className="inline-flex items-center gap-1 rounded-full bg-white px-3 py-1.5 text-xs font-semibold shadow-card">
-            <MapPin size={13} className="text-brand-500" /> Kuala Lumpur
-          </span>
+          <Link href={district ? "/" : "/search"} className="inline-flex items-center gap-1 rounded-full bg-white px-3 py-1.5 text-xs font-semibold shadow-card">
+            <MapPin size={13} className="text-brand-500" /> {district || "All areas"}
+          </Link>
         </div>
       </section>
 
@@ -74,7 +79,7 @@ export default async function Home() {
           <div className="flex items-end justify-between px-5 md:px-0">
             <div>
               <h2 className="text-xl font-extrabold tracking-tight">Popular right now</h2>
-              <p className="text-sm text-mute">Most-loved picks from cafes near you</p>
+              <p className="text-sm text-mute">Most-loved picks from local cafes</p>
             </div>
           </div>
           <div className="no-scrollbar mt-4 flex gap-4 overflow-x-auto px-5 md:grid md:grid-cols-6 md:px-0">
@@ -90,15 +95,42 @@ export default async function Home() {
       <section className="mt-9 px-5 md:px-0">
         <div className="flex items-end justify-between">
           <div>
-            <h2 className="text-xl font-extrabold tracking-tight">Cafes near you</h2>
+            <h2 className="text-xl font-extrabold tracking-tight">
+              {district ? `Cafes in ${district}` : "Browse cafes"}
+            </h2>
             <p className="text-sm text-mute">{shops.length} places ready for pickup and dine-in</p>
           </div>
-          <Link href="/search" className="inline-flex items-center gap-1 text-sm font-bold text-brand-600">
-            See all <ArrowRight size={15} />
-          </Link>
+          {district && (
+            <Link href="/" className="inline-flex items-center gap-1 text-sm font-bold text-brand-600">
+              All areas <ArrowRight size={15} />
+            </Link>
+          )}
         </div>
+
+        {districts.length > 0 && (
+          <div className="no-scrollbar mt-4 flex gap-2 overflow-x-auto pb-1">
+            <Link
+              href="/"
+              className={`shrink-0 rounded-full px-3.5 py-1.5 text-sm font-semibold transition ${!district ? "border border-transparent bg-ink text-white" : "border border-line bg-white text-ink/70 hover:border-brand-200 hover:text-ink"}`}
+            >
+              All
+            </Link>
+            {districts.map((d) => (
+              <Link
+                key={d}
+                href={`/?district=${encodeURIComponent(d)}`}
+                className={`shrink-0 rounded-full px-3.5 py-1.5 text-sm font-semibold transition ${d === district ? "border border-transparent bg-ink text-white" : "border border-line bg-white text-ink/70 hover:border-brand-200 hover:text-ink"}`}
+              >
+                {d}
+              </Link>
+            ))}
+          </div>
+        )}
+
         {shops.length === 0 ? (
-          <p className="mt-6 rounded-3xl bg-white p-8 text-center text-mute shadow-card">No cafes yet. Check back soon.</p>
+          <p className="mt-6 rounded-3xl bg-white p-8 text-center text-mute shadow-card">
+            {district ? `No cafes in ${district} yet.` : "No cafes yet. Check back soon."}
+          </p>
         ) : (
           <div className="mt-4 grid grid-cols-2 gap-4 sm:gap-7 lg:grid-cols-3">
             {shops.map((s) => (

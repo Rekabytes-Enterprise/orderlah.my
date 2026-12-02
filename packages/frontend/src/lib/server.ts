@@ -25,7 +25,9 @@ async function get<T>(path: string, token = ""): Promise<T | null> {
   }
 }
 
-export const getShops = (q = "") => get<Shop[]>(`/v1/shops?q=${encodeURIComponent(q)}`).then((v) => v ?? []);
+export const getShops = (q = "", district = "") =>
+  get<Shop[]>(`/v1/shops?q=${encodeURIComponent(q)}&district=${encodeURIComponent(district)}`).then((v) => v ?? []);
+export const getDistricts = () => get<string[]>("/v1/districts").then((v) => v ?? []);
 export const getShop = (slug: string) => get<ShopDetail>(`/v1/shops/${encodeURIComponent(slug)}`);
 export const getProducts = (params: { q?: string; featured?: boolean; limit?: number }) =>
   get<Product[]>(

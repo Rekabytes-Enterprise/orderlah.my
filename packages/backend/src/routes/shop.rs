@@ -321,6 +321,10 @@ struct ShopInput {
     #[serde(default)]
     address: String,
     #[serde(default)]
+    district: String,
+    #[serde(default)]
+    waze_url: Option<String>,
+    #[serde(default)]
     phone: String,
     #[serde(default)]
     hours: String,
@@ -346,6 +350,8 @@ struct CleanShop {
     logo: Option<String>,
     cover: Option<String>,
     address: String,
+    district: String,
+    waze_url: Option<String>,
     phone: String,
     hours: String,
     prep: i32,
@@ -364,6 +370,41 @@ fn slugify(value: &str) -> String {
     }
     let out: String = out.trim_matches('-').chars().take(60).collect();
     if out.is_empty() { "cafe".into() } else { out }
+}
+
+/// Percent-encode a free-text place for a `waze.com/ul?q=` deep link.
+fn url_encode(s: &str) -> String {
+    let mut out = String::new();
+    for byte in s.bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(byte as char)
+            }
+            b' ' => out.push('+'),
+            _ => out.push_str(&format!("%{byte:02X}")),
+        }
+    }
+    out
+}
+
+/// Sellers may paste a full Waze link or just a place name / address. A URL is
+/// kept as-is; anything else becomes a Waze search deep link. Empty clears it.
+fn normalize_waze(value: Option<&str>) -> ApiResult<Option<String>> {
+    let Some(raw) = value.map(str::trim).filter(|v| !v.is_empty()) else {
+        return Ok(None);
+    };
+    if raw.chars().count() > 300 {
+        return Err(ApiError::invalid(
+            "Waze link or place is too long (max 300 characters)",
+        ));
+    }
+    if raw.starts_with("http://") || raw.starts_with("https://") {
+        return Ok(Some(raw.to_string()));
+    }
+    Ok(Some(format!(
+        "https://waze.com/ul?q={}&navigate=yes",
+        url_encode(raw)
+    )))
 }
 
 fn clean_shop(input: ShopInput) -> ApiResult<CleanShop> {
@@ -385,6 +426,8 @@ fn clean_shop(input: ShopInput) -> ApiResult<CleanShop> {
         logo: models::image(input.logo.as_deref(), "Logo")?,
         cover: models::image(input.cover.as_deref(), "Cover")?,
         address: models::text(&input.address, "Address", 200, false)?,
+        district: models::text(&input.district, "District", 60, false)?,
+        waze_url: normalize_waze(input.waze_url.as_deref())?,
         phone: models::text(&input.phone, "Phone", 30, false)?,
         hours: models::text(&input.hours, "Opening hours", 120, false)?,
         prep: input.prep_time_min,
@@ -473,8 +516,8 @@ async fn create_shop(
     }
     let slug = unique_slug(tx.as_mut(), &s.slug, 0).await?;
     let id: i64 = sqlx::query_scalar(
-        "INSERT INTO shops (slug, name, tagline, description, logo, cover, address, phone, hours, prep_time_min, is_open, payment_qr, seller_id)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING id",
+        "INSERT INTO shops (slug, name, tagline, description, logo, cover, address, district, waze_url, phone, hours, prep_time_min, is_open, payment_qr, seller_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) RETURNING id",
     )
     .bind(&slug)
     .bind(&s.name)
@@ -483,6 +526,8 @@ async fn create_shop(
     .bind(&s.logo)
     .bind(&s.cover)
     .bind(&s.address)
+    .bind(&s.district)
+    .bind(&s.waze_url)
     .bind(&s.phone)
     .bind(&s.hours)
     .bind(s.prep)
@@ -509,9 +554,9 @@ async fn update_shop(
     let slug = unique_slug(tx.as_mut(), &s.slug, id).await?;
     let n = sqlx::query(&format!(
         "UPDATE shops SET slug = $1, name = $2, tagline = $3, description = $4, logo = $5, cover = $6,
-           address = $7, phone = $8, hours = $9, prep_time_min = $10, is_open = $11, payment_qr = $12
-         WHERE id = $13 AND {}",
-        scope("id", 14)
+           address = $7, district = $8, waze_url = $9, phone = $10, hours = $11, prep_time_min = $12, is_open = $13, payment_qr = $14
+         WHERE id = $15 AND {}",
+        scope("id", 16)
     ))
     .bind(&slug)
     .bind(&s.name)
@@ -520,6 +565,8 @@ async fn update_shop(
     .bind(&s.logo)
     .bind(&s.cover)
     .bind(&s.address)
+    .bind(&s.district)
+    .bind(&s.waze_url)
     .bind(&s.phone)
     .bind(&s.hours)
     .bind(s.prep)
@@ -1043,4 +1090,39 @@ async fn update_order(
         order["id"].as_str().unwrap_or(""),
     );
     Ok(Json(order))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn waze_blank_clears_link() {
+        assert_eq!(normalize_waze(None).unwrap(), None);
+        assert_eq!(normalize_waze(Some("   ")).unwrap(), None);
+    }
+
+    #[test]
+    fn waze_full_url_is_kept() {
+        let url = "https://www.waze.com/ul?ll=3.1,101.6&navigate=yes";
+        assert_eq!(normalize_waze(Some(url)).unwrap().as_deref(), Some(url));
+    }
+
+    #[test]
+    fn waze_place_name_becomes_deep_link() {
+        let got = normalize_waze(Some("Bangsar Near Me")).unwrap();
+        assert_eq!(
+            got.as_deref(),
+            Some("https://waze.com/ul?q=Bangsar+Near+Me&navigate=yes")
+        );
+    }
+
+    #[test]
+    fn waze_place_is_percent_encoded() {
+        let got = normalize_waze(Some("Jalan Ampang & KL")).unwrap();
+        assert_eq!(
+            got.as_deref(),
+            Some("https://waze.com/ul?q=Jalan+Ampang+%26+KL&navigate=yes")
+        );
+    }
 }

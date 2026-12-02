@@ -7,6 +7,8 @@ export type Shop = {
   logo: string | null;
   cover: string | null;
   address: string;
+  district: string;
+  wazeUrl: string | null;
   phone: string;
   hours: string;
   prepTimeMin: number;

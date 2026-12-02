@@ -23,6 +23,7 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/shops", get(list_shops))
         .route("/shops/{slug}", get(shop_detail))
+        .route("/districts", get(list_districts))
         .route("/products", get(list_products))
         .route("/orders", get(list_orders).post(create_order))
         .route("/orders/{id}", get(order_detail))
@@ -42,6 +43,8 @@ struct SearchQuery {
     featured: Option<String>,
     #[serde(default)]
     limit: Option<i64>,
+    #[serde(default)]
+    district: Option<String>,
 }
 
 async fn list_shops(
@@ -49,19 +52,36 @@ async fn list_shops(
     Query(query): Query<SearchQuery>,
 ) -> ApiResult<Json<Value>> {
     let q = query.q.trim().chars().take(80).collect::<String>();
+    let district = query
+        .district
+        .map(|d| d.trim().chars().take(60).collect::<String>())
+        .unwrap_or_default();
     let like = format!("%{q}%");
     let rows = sqlx::query(&format!(
         "SELECT {SHOP_COLUMNS}, (SELECT COUNT(*) FROM products p WHERE p.shop_id = s.id AND p.is_available) AS product_count
          FROM shops s
-         WHERE $1 = '' OR s.name ILIKE $2 OR s.tagline ILIKE $2
-            OR EXISTS (SELECT 1 FROM products p WHERE p.shop_id = s.id AND p.name ILIKE $2)
+         WHERE ($3 = '' OR s.district = $3)
+            AND ($1 = '' OR s.name ILIKE $2 OR s.tagline ILIKE $2 OR s.district ILIKE $2
+               OR EXISTS (SELECT 1 FROM products p WHERE p.shop_id = s.id AND p.name ILIKE $2))
          ORDER BY s.is_open DESC, s.rating DESC, s.name"
     ))
     .bind(&q)
     .bind(&like)
+    .bind(&district)
     .fetch_all(state.store.pool())
     .await?;
     Ok(Json(Value::Array(rows.iter().map(models::shop).collect())))
+}
+
+async fn list_districts(State(state): State<AppState>) -> ApiResult<Json<Value>> {
+    let rows = sqlx::query_scalar::<_, String>(
+        "SELECT DISTINCT district FROM shops WHERE district <> '' ORDER BY district",
+    )
+    .fetch_all(state.store.pool())
+    .await?;
+    Ok(Json(Value::Array(
+        rows.into_iter().map(Value::String).collect(),
+    )))
 }
 
 async fn shop_detail(

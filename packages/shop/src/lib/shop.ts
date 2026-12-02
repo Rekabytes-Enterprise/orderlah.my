@@ -1,6 +1,6 @@
 import type { Shop } from "./types";
 
-export type ShopDraft = Pick<Shop, "name" | "slug" | "tagline" | "description" | "logo" | "cover" | "address" | "phone" | "hours" | "prepTimeMin" | "isOpen" | "paymentQr">;
+export type ShopDraft = Pick<Shop, "name" | "slug" | "tagline" | "description" | "logo" | "cover" | "address" | "district" | "wazeUrl" | "phone" | "hours" | "prepTimeMin" | "isOpen" | "paymentQr">;
 
 export function shopBody(s: ShopDraft) {
   return {
@@ -11,6 +11,8 @@ export function shopBody(s: ShopDraft) {
     logo: s.logo,
     cover: s.cover,
     address: s.address,
+    district: s.district,
+    wazeUrl: s.wazeUrl,
     phone: s.phone,
     hours: s.hours,
     prepTimeMin: s.prepTimeMin,

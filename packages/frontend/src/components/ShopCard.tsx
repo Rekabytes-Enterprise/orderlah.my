@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Clock, Star } from "lucide-react";
+import { Clock, MapPin, Star } from "lucide-react";
 import type { Shop } from "../lib/types";
 import { Img } from "./Img";
 
@@ -17,6 +17,11 @@ export function ShopCard({ shop }: { shop: Shop }) {
         <span className="absolute bottom-2 left-2 inline-flex items-center gap-1 rounded-full bg-white/95 px-2 py-0.5 text-[11px] font-bold shadow-sm sm:bottom-3 sm:left-3 sm:px-2.5 sm:py-1 sm:text-xs">
           <Clock size={11} strokeWidth={2.5} /> {shop.prepTimeMin} min
         </span>
+        {shop.district && (
+          <span className="absolute top-2 left-2 inline-flex items-center gap-1 rounded-full bg-black/45 px-2 py-0.5 text-[11px] font-bold text-white backdrop-blur-sm sm:top-3 sm:left-3">
+            <MapPin size={11} strokeWidth={2.5} /> {shop.district}
+          </span>
+        )}
       </div>
       <div className="mt-2 flex items-start gap-2 sm:mt-3 sm:gap-3">
         <Img src={shop.logo} alt="" className="h-8 w-8 shrink-0 rounded-xl ring-1 ring-line sm:h-11 sm:w-11 sm:rounded-2xl" iconSize={14} />

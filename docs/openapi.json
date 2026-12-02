@@ -268,11 +268,21 @@
           "catalog"
         ],
         "summary": "List shops",
-        "description": "Shops ordered by open state, then rating, then name. `q` matches shop name, tagline or any product name.",
+        "description": "Shops ordered by open state, then rating, then name. `q` matches shop name, tagline, district or any product name. `district` filters to one area (exact match).",
         "operationId": "listShops",
         "parameters": [
           {
             "$ref": "#/components/parameters/Q"
+          },
+          {
+            "name": "district",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 60
+            },
+            "description": "Filter to shops in this district. Omit or blank for all areas."
           },
           {
             "name": "featured",
@@ -363,6 +373,34 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "503": {
+            "$ref": "#/components/responses/Storage"
+          }
+        }
+      }
+    },
+    "/v1/districts": {
+      "get": {
+        "tags": [
+          "catalog"
+        ],
+        "summary": "List districts",
+        "description": "Distinct non-empty districts across all shops, alphabetical. Drives the area chips.",
+        "operationId": "listDistricts",
+        "responses": {
+          "200": {
+            "description": "District names.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
           },
           "503": {
             "$ref": "#/components/responses/Storage"
@@ -1963,6 +2001,17 @@
           "address": {
             "type": "string"
           },
+          "district": {
+            "type": "string",
+            "description": "Area or district the shop is in; empty when unset. Powers area browsing."
+          },
+          "wazeUrl": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Deep link to open the shop in Waze; null when the seller has not added one."
+          },
           "phone": {
             "type": "string"
           },
@@ -2015,6 +2064,7 @@
           "tagline",
           "description",
           "address",
+          "district",
           "phone",
           "hours",
           "prepTimeMin",
@@ -2456,6 +2506,18 @@
           "address": {
             "type": "string",
             "maxLength": 200
+          },
+          "district": {
+            "type": "string",
+            "maxLength": 60,
+            "description": "Area or district, e.g. Bangsar."
+          },
+          "wazeUrl": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A full Waze link, or a plain place/address that the server turns into a waze.com/ul deep link. Blank clears it."
           },
           "phone": {
             "type": "string",

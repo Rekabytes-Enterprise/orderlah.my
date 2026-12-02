@@ -5,7 +5,7 @@ import { Search, X } from "lucide-react";
 
 const SUGGESTIONS = ["Latte", "Cold brew", "Matcha", "Croissant", "Pancakes", "Kopi"];
 
-export function SearchBox({ initial }: { initial: string }) {
+export function SearchBox({ initial, district = "" }: { initial: string; district?: string }) {
   const router = useRouter();
   const [value, setValue] = useState(initial);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -15,7 +15,12 @@ export function SearchBox({ initial }: { initial: string }) {
   function update(next: string) {
     setValue(next);
     clearTimeout(timer.current);
-    timer.current = setTimeout(() => router.replace(next.trim() ? `/search?q=${encodeURIComponent(next.trim())}` : "/search", { scroll: false }), 300);
+    const trimmed = next.trim();
+    const params = new URLSearchParams();
+    if (trimmed) params.set("q", trimmed);
+    if (district) params.set("district", district);
+    const qs = params.toString();
+    timer.current = setTimeout(() => router.replace(`/search${qs ? `?${qs}` : ""}`, { scroll: false }), 300);
   }
 
   return (

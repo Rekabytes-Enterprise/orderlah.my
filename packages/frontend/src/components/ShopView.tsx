@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronLeft, Clock, Info, MapPin, Phone, Plus, Search, Share2, Star, X } from "lucide-react";
+import { ChevronLeft, Clock, Info, MapPin, Navigation2, Phone, Plus, Search, Share2, Star, X } from "lucide-react";
 import type { Product, ShopDetail } from "../lib/types";
 import { rm } from "../lib/format";
 import { useCart } from "../lib/cart";
@@ -238,7 +238,12 @@ function AboutSheet({ shop, onClose }: { shop: ShopDetail; onClose: () => void }
         </div>
         <p className="mt-3 leading-relaxed text-stone-600">{shop.description || shop.tagline}</p>
         <ul className="mt-5 space-y-3 text-sm">
-          {shop.address && <li className="flex gap-3"><MapPin size={18} className="shrink-0 text-brand-500" />{shop.address}</li>}
+          {shop.address && (
+            <li className="flex gap-3">
+              <MapPin size={18} className="shrink-0 text-brand-500" />
+              <span>{shop.address}{shop.district ? `, ${shop.district}` : ""}</span>
+            </li>
+          )}
           {shop.hours && <li className="flex gap-3"><Clock size={18} className="shrink-0 text-brand-500" />{shop.hours}</li>}
           {shop.phone && (
             <li className="flex gap-3">
@@ -247,11 +252,15 @@ function AboutSheet({ shop, onClose }: { shop: ShopDetail; onClose: () => void }
             </li>
           )}
         </ul>
-        {shop.address && (
+        {shop.wazeUrl ? (
+          <a target="_blank" rel="noreferrer" href={shop.wazeUrl} className="btn-primary mt-6 w-full">
+            <Navigation2 size={17} /> Open in Waze
+          </a>
+        ) : shop.address ? (
           <a target="_blank" rel="noreferrer" href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(shop.address)}`} className="btn-primary mt-6 w-full">
             Get directions
           </a>
-        )}
+        ) : null}
       </div>
     </div>
   );

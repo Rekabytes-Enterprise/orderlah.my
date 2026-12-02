@@ -3,7 +3,7 @@ use sqlx::{Executor, Row, postgres::PgRow};
 
 use crate::error::ApiResult;
 
-pub const SHOP_COLUMNS: &str = "s.id, s.slug, s.name, s.tagline, s.description, s.logo, s.cover, s.address, s.phone, s.hours, s.prep_time_min, s.rating, s.is_open, s.payment_qr, s.seller_id, s.created_at";
+pub const SHOP_COLUMNS: &str = "s.id, s.slug, s.name, s.tagline, s.description, s.logo, s.cover, s.address, s.district, s.waze_url, s.phone, s.hours, s.prep_time_min, s.rating, s.is_open, s.payment_qr, s.seller_id, s.created_at";
 
 pub fn shop(row: &PgRow) -> Value {
     json!({
@@ -15,6 +15,8 @@ pub fn shop(row: &PgRow) -> Value {
         "logo": row.get::<Option<String>, _>("logo"),
         "cover": row.get::<Option<String>, _>("cover"),
         "address": row.get::<String, _>("address"),
+        "district": row.get::<String, _>("district"),
+        "wazeUrl": row.try_get::<Option<String>, _>("waze_url").ok().flatten(),
         "phone": row.get::<String, _>("phone"),
         "hours": row.get::<String, _>("hours"),
         "prepTimeMin": row.get::<i32, _>("prep_time_min"),
