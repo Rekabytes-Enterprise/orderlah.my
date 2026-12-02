@@ -29,7 +29,7 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
             <p className="mt-1 text-sm text-mute">Try a different word, like latte or croissant.</p>
           </div>
         ) : (
-          <div className="mt-4 grid gap-7 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="mt-4 grid grid-cols-2 gap-4 sm:gap-7 lg:grid-cols-3">
             {shops.map((s) => <ShopCard key={s.id} shop={s} />)}
           </div>
         )}

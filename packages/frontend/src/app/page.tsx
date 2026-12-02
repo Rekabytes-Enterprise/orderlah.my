@@ -46,7 +46,7 @@ export default async function Home() {
         </Link>
       </section>
 
-      <section className="no-scrollbar mt-6 flex snap-x snap-mandatory gap-3 overflow-x-auto px-5 md:grid md:grid-cols-3 md:overflow-visible md:px-0">
+      <section className="no-scrollbar mt-6 flex snap-x snap-mandatory gap-3 overflow-x-auto px-5 scroll-px-5 md:grid md:grid-cols-3 md:overflow-visible md:px-0 md:scroll-p-0">
         {PROMOS.map(({ title, body, icon: Icon, bg }) => (
           <div key={title} className={`relative w-[82%] shrink-0 snap-start overflow-hidden rounded-3xl bg-gradient-to-br ${bg} p-5 text-white md:w-auto`}>
             <Icon size={72} strokeWidth={1.2} className="absolute -right-3 -bottom-3 text-white/15" />
@@ -100,7 +100,7 @@ export default async function Home() {
         {shops.length === 0 ? (
           <p className="mt-6 rounded-3xl bg-white p-8 text-center text-mute shadow-card">No cafes yet. Check back soon.</p>
         ) : (
-          <div className="mt-4 grid gap-7 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="mt-4 grid grid-cols-2 gap-4 sm:gap-7 lg:grid-cols-3">
             {shops.map((s) => (
               <ShopCard key={s.id} shop={s} />
             ))}

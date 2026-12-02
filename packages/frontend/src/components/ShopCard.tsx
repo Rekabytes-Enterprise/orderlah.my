@@ -14,20 +14,20 @@ export function ShopCard({ shop }: { shop: Shop }) {
             <span className="rounded-full bg-white px-4 py-1.5 text-sm font-bold">Closed for now</span>
           </div>
         )}
-        <span className="absolute bottom-3 left-3 inline-flex items-center gap-1 rounded-full bg-white/95 px-2.5 py-1 text-xs font-bold shadow-sm">
-          <Clock size={12} strokeWidth={2.5} /> {shop.prepTimeMin} min
+        <span className="absolute bottom-2 left-2 inline-flex items-center gap-1 rounded-full bg-white/95 px-2 py-0.5 text-[11px] font-bold shadow-sm sm:bottom-3 sm:left-3 sm:px-2.5 sm:py-1 sm:text-xs">
+          <Clock size={11} strokeWidth={2.5} /> {shop.prepTimeMin} min
         </span>
       </div>
-      <div className="mt-3 flex items-start gap-3">
-        <Img src={shop.logo} alt="" className="h-11 w-11 shrink-0 rounded-2xl ring-1 ring-line" iconSize={18} />
+      <div className="mt-2 flex items-start gap-2 sm:mt-3 sm:gap-3">
+        <Img src={shop.logo} alt="" className="h-8 w-8 shrink-0 rounded-xl ring-1 ring-line sm:h-11 sm:w-11 sm:rounded-2xl" iconSize={14} />
         <div className="min-w-0 flex-1">
-          <div className="flex items-center justify-between gap-2">
-            <h3 className="truncate text-[16px] font-bold">{shop.name}</h3>
-            <span className="inline-flex shrink-0 items-center gap-1 text-sm font-bold">
-              <Star size={14} className="fill-amber-400 text-amber-400" /> {shop.rating.toFixed(1)}
+          <div className="flex items-center justify-between gap-1.5 sm:gap-2">
+            <h3 className="truncate text-[13px] font-bold sm:text-[16px]">{shop.name}</h3>
+            <span className="inline-flex shrink-0 items-center gap-1 text-xs font-bold sm:text-sm">
+              <Star size={12} className="fill-amber-400 text-amber-400 sm:size-[14px]" /> {shop.rating.toFixed(1)}
             </span>
           </div>
-          <p className="truncate text-sm text-mute">{shop.tagline}</p>
+          <p className="truncate text-[12px] text-mute sm:text-sm">{shop.tagline}</p>
         </div>
       </div>
     </Link>
