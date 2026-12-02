@@ -10,6 +10,7 @@ export const dynamic = "force-dynamic";
 // is attached to every call so the cart and order history are session-scoped.
 const ALLOWED: Record<string, string[]> = {
   shops: ["GET"],
+  districts: ["GET"],
   products: ["GET"],
   orders: ["GET", "POST"],
   cart: ["GET", "PUT", "DELETE"],
@@ -82,7 +83,7 @@ async function handle(request: NextRequest, context: { params: Promise<{ path: s
     }
     const text = await upstream.text();
     // Browsing data tolerates 5s of staleness; the rest never caches.
-    const cacheable = request.method === "GET" && (first === "shops" || first === "products") && upstream.status === 200;
+    const cacheable = request.method === "GET" && (first === "shops" || first === "districts" || first === "products") && upstream.status === 200;
     return new NextResponse(text, {
       status: upstream.status,
       headers: {
