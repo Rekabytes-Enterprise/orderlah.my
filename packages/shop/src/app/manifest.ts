@@ -9,10 +9,10 @@ export default function manifest(): MetadataRoute.Manifest {
     start_url: "/orders",
     scope: "/",
     display: "standalone",
-    // Immersive edge-to-edge on Chrome Android: no system status or nav bar.
-    // The floating pill and the white header own the edges; safe-area insets
-    // still apply so content never hides under the gesture area.
-    display_override: ["fullscreen", "standalone"],
+    // Status bar stays visible; the bottom is handled edge-to-edge:
+    // navigation_bar_color (cream) blends it on older Android, and Chrome on
+    // Android 15+ renders the gesture area fully transparent so the page —
+    // and the floating pill — draw behind it.
     background_color: "#f6f4f2",
     theme_color: "#ffffff",
     // Chrome 135+: the system navigation bar matches the white tab bar.

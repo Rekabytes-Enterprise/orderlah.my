@@ -74,7 +74,7 @@ export function Shell({ children, shopUrl, initialPending }: { children: React.R
         </div>
       </aside>
 
-      <header className="sticky top-0 z-20 flex items-center justify-between border-b border-line bg-white px-4 pb-3 pt-[max(env(safe-area-inset-top),1.25rem)] lg:hidden">
+      <header className="sticky top-0 z-20 flex items-center justify-between border-b border-line bg-white px-4 pb-3 pt-[max(env(safe-area-inset-top),0.75rem)] lg:hidden">
         <Logo suffix="shop" />
         <button onClick={signOut} aria-label="Sign out" className="grid h-9 w-9 place-items-center rounded-full hover:bg-stone-100"><LogOut size={18} /></button>
       </header>
