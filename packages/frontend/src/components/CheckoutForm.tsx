@@ -70,10 +70,26 @@ export function CheckoutForm({ signedIn, rekaWeb }: { signedIn: boolean; rekaWeb
     setStep("pay");
   }
 
+  // Customers save the QR to pay, then re-attach that same saved file as
+  // their "receipt". The QR is already in the browser cache from the <img>
+  // above, so its decoded byte size identifies it without another download.
+  function looksLikePaymentQr(file: File): boolean {
+    if (!qr) return false;
+    const href = new URL(qr, window.location.origin).href;
+    const entry = performance
+      .getEntriesByType("resource")
+      .find((e) => e.name === href) as PerformanceResourceTiming | undefined;
+    return !!entry && entry.decodedBodySize > 0 && file.size === entry.decodedBodySize;
+  }
+
   async function attachReceipt(event: React.ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
     event.target.value = "";
     if (!file) return;
+    if (looksLikePaymentQr(file)) {
+      setError("That is the payment QR itself. Pay with it, then attach a screenshot of the payment confirmation.");
+      return;
+    }
     setUploading(true);
     setError("");
     try {
@@ -225,7 +241,7 @@ export function CheckoutForm({ signedIn, rekaWeb }: { signedIn: boolean; rekaWeb
 
             <section className="rounded-3xl bg-white p-5 shadow-card">
               <h2 className="font-extrabold">Attach your payment receipt</h2>
-              <p className="mt-1 text-xs text-mute">A screenshot of the payment, or the PDF from your bank app. Required before ordering.</p>
+              <p className="mt-1 text-xs text-mute">A screenshot of the <strong>payment confirmation</strong> from your bank or e-wallet app, or its PDF. Not the QR code itself.</p>
               <input ref={fileInput} type="file" accept=".png,.jpg,.jpeg,.webp,.gif,.pdf" className="hidden" onChange={attachReceipt} />
               {proof ? (
                 <div className="mt-3 flex items-center gap-2 rounded-xl bg-stone-50 px-3 py-2.5 text-sm">
