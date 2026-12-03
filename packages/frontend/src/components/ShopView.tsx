@@ -59,9 +59,15 @@ export function ShopView({ shop, initialItem }: { shop: ShopDetail; initialItem:
     };
   }, [sections]);
 
+  // Centre the active chip in the strip only. scrollIntoView would also
+  // scroll the window, which fights the user's touch scroll on every
+  // category change.
   useEffect(() => {
-    const el = tabsRef.current?.querySelector<HTMLElement>(`[data-tab="${activeTab}"]`);
-    el?.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
+    const strip = tabsRef.current;
+    const el = strip?.querySelector<HTMLElement>(`[data-tab="${activeTab}"]`);
+    if (!strip || !el) return;
+    const left = el.offsetLeft - (strip.clientWidth - el.clientWidth) / 2;
+    strip.scrollTo({ left, behavior: "smooth" });
   }, [activeTab]);
 
   function close() {
