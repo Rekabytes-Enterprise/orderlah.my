@@ -336,7 +336,8 @@ async fn create_order(
     // Loyalty redemption: any amount from the minimum up, capped by the
     // order total, and only with a customer session.
     let points_to_use = input.points_to_use;
-    if points_to_use < 0 || (points_to_use > 0 && points_to_use < super::loyalty::MIN_REDEEM_POINTS) {
+    if points_to_use < 0 || (points_to_use > 0 && points_to_use < super::loyalty::MIN_REDEEM_POINTS)
+    {
         return Err(ApiError::invalid(format!(
             "Redeem at least {} points (RM 0.10)",
             super::loyalty::MIN_REDEEM_POINTS
