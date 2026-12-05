@@ -20,6 +20,7 @@ export function ShopView({ shop, initialItem }: { shop: ShopDetail; initialItem:
   const [query, setQuery] = useState("");
   const [searching, setSearching] = useState(false);
   const [activeTab, setActiveTab] = useState("");
+  const [tabsOverflow, setTabsOverflow] = useState(false);
   const tabsRef = useRef<HTMLDivElement>(null);
 
   const sections = useMemo<Section[]>(() => {
@@ -56,6 +57,21 @@ export function ShopView({ shop, initialItem }: { shop: ShopDetail; initialItem:
     return () => {
       cancelAnimationFrame(frame);
       window.removeEventListener("scroll", update);
+    };
+  }, [sections]);
+
+  // Show the sideways-scroll fade only while the strip actually overflows.
+  useEffect(() => {
+    const strip = tabsRef.current;
+    if (!strip) return;
+    const check = () => setTabsOverflow(strip.scrollWidth - strip.scrollLeft - strip.clientWidth > 8);
+    check();
+    strip.addEventListener("scroll", check, { passive: true });
+    const observer = new ResizeObserver(check);
+    observer.observe(strip);
+    return () => {
+      strip.removeEventListener("scroll", check);
+      observer.disconnect();
     };
   }, [sections]);
 
@@ -149,17 +165,24 @@ export function ShopView({ shop, initialItem }: { shop: ShopDetail; initialItem:
             </button>
           </div>
         )}
-        <div ref={tabsRef} className="no-scrollbar flex gap-2 overflow-x-auto px-4 py-3 md:px-0">
-          {sections.map((s) => (
-            <a
-              key={s.id}
-              href={`#${s.id}`}
-              data-tab={s.id}
-              className={`shrink-0 rounded-full px-4 py-2 text-sm font-semibold transition ${activeTab === s.id ? "bg-ink text-white" : "bg-white text-ink shadow-card hover:bg-stone-50"}`}
-            >
-              {s.name}
-            </a>
-          ))}
+        {/* Edge fades hint that the strip scrolls sideways to more tabs. */}
+        <div className="relative">
+          <div ref={tabsRef} className="no-scrollbar flex gap-2 overflow-x-auto px-4 py-3 md:px-0">
+            {sections.map((s) => (
+              <a
+                key={s.id}
+                href={`#${s.id}`}
+                data-tab={s.id}
+                onClick={() => setActiveTab(s.id)}
+                className={`shrink-0 rounded-full px-4 py-2 text-sm font-semibold transition ${activeTab === s.id ? "bg-ink text-white" : "bg-white text-ink shadow-card hover:bg-stone-50"}`}
+              >
+                {s.name}
+              </a>
+            ))}
+          </div>
+          {tabsOverflow && (
+            <div aria-hidden className="pointer-events-none absolute inset-y-0 right-0 w-8 bg-gradient-to-l from-canvas to-transparent" />
+          )}
         </div>
       </div>
 
