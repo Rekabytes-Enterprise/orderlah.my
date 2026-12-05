@@ -50,8 +50,16 @@ export function OrderTracker({ initial, placed }: { initial: Order; placed: bool
       <PageHeader title={`Order ${order.code}`} subtitle={order.shopName} back="/orders" />
       <main className="mx-auto max-w-2xl px-4 pt-4 pb-16">
         {placed && order.status === "pending" && (
-          <div className="mb-4 flex items-center gap-3 rounded-2xl bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-800 animate-pop">
-            <Check size={18} /> Order placed. Keep this page open to follow along.
+          <div className="mb-4 flex items-start gap-3 rounded-2xl bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-800 animate-pop">
+            <Check size={18} className="mt-0.5 shrink-0" />
+            <div>
+              <p>Order placed. Keep this page open to follow along.</p>
+              {order.pointsEarned === 0 && (
+                <p className="mt-0.5 text-xs font-bold text-emerald-700">
+                  This order earns +{Math.floor(order.payable / 100) * 2} points when completed.
+                </p>
+              )}
+            </div>
           </div>
         )}
         <section className={`relative overflow-hidden rounded-[28px] p-6 text-white shadow-float ${order.status === "cancelled" ? "bg-stone-700" : order.status === "ready" ? "bg-gradient-to-br from-emerald-500 to-teal-600" : "bg-gradient-to-br from-brand-500 to-rose-500"}`}>
@@ -127,9 +135,16 @@ export function OrderTracker({ initial, placed }: { initial: Order; placed: bool
           </div>
         </section>
         {order.status === "completed" && order.pointsEarned > 0 && (
-          <p className="mt-4 flex items-center justify-center gap-2 rounded-2xl bg-emerald-50 px-4 py-3 text-sm font-bold text-emerald-800 animate-pop">
-            <Gift size={16} /> You earned {order.pointsEarned} loyalty points (RM {(order.pointsEarned / 100).toFixed(2)})
-          </p>
+          <section className="mt-4 flex items-center gap-4 rounded-3xl bg-gradient-to-br from-emerald-500 to-teal-600 p-5 text-white shadow-float animate-pop">
+            <span className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-white/20"><Gift size={24} /></span>
+            <div className="min-w-0">
+              <p className="text-xs font-bold uppercase tracking-wide text-white/80">Cashback received</p>
+              <p className="text-xl font-extrabold">
+                +{order.pointsEarned} points <span className="text-sm font-semibold text-white/85">(RM {(order.pointsEarned / 100).toFixed(2)})</span>
+              </p>
+              <Link href="/profile" className="text-xs font-bold underline-offset-2 hover:underline">View your wallet →</Link>
+            </div>
+          </section>
         )}
         <p className="mt-4 text-center text-xs text-mute">Placed at {clock(order.createdAt)} by {order.customerName}</p>
         {error && <p className="mt-2 text-center text-xs text-rose-600">{error}</p>}
