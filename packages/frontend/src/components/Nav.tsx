@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Home, Receipt, Search, ShoppingBag } from "lucide-react";
+import { Home, Receipt, Search, ShoppingBag, User } from "lucide-react";
 import { useCart } from "../lib/cart";
 import { Logo } from "./Logo";
 
@@ -10,6 +10,7 @@ const TABS = [
   { href: "/search", label: "Search", icon: Search },
   { href: "/orders", label: "Orders", icon: Receipt },
   { href: "/cart", label: "Basket", icon: ShoppingBag },
+  { href: "/profile", label: "Profile", icon: User },
 ];
 
 function active(pathname: string, href: string) {
@@ -30,7 +31,7 @@ export function Nav({ signedIn = false }: { signedIn?: boolean }) {
             {signedIn && (
               <a href="/auth/signout" className="mr-2 text-sm font-semibold text-mute hover:text-ink">Sign out</a>
             )}
-            {TABS.slice(0, 3).map(({ href, label }) => (
+            {TABS.filter((t) => t.href !== "/cart").map(({ href, label }) => (
               <Link key={href} href={href} className={`rounded-full px-4 py-2 text-sm font-semibold transition ${active(pathname, href) ? "bg-ink text-white" : "text-mute hover:bg-stone-100 hover:text-ink"}`}>
                 {label}
               </Link>
@@ -43,7 +44,7 @@ export function Nav({ signedIn = false }: { signedIn?: boolean }) {
       </header>
       {!hidden && (
         <nav className="fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-30 rounded-2xl border border-line bg-white shadow-xl md:hidden">
-          <div className="mx-auto grid max-w-md grid-cols-4">
+          <div className="mx-auto grid max-w-md grid-cols-5">
             {TABS.map(({ href, label, icon: Icon }) => {
               const on = active(pathname, href);
               return (

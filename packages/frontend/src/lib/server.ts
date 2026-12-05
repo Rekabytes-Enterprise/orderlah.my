@@ -1,5 +1,5 @@
 import "server-only";
-import type { Order, Product, Shop, ShopDetail } from "./types";
+import type { Loyalty, Order, Product, Shop, ShopDetail } from "./types";
 
 export function backendOrigin(): string {
   const raw = process.env.BACKEND_URL?.trim();
@@ -39,6 +39,12 @@ export async function getMyOrders(token: string): Promise<Order[]> {
   if (!token) return [];
   const value = await get<Order[]>("/v1/orders", token);
   return value ?? [];
+}
+
+/// Profile, cashback balance and ledger for the signed-in customer.
+export async function getLoyalty(token: string): Promise<Loyalty | null> {
+  if (!token) return null;
+  return await get<Loyalty>("/v1/loyalty?limit=30", token);
 }
 export async function getOrders(ids: string[]): Promise<Order[]> {
   if (!ids.length) return [];

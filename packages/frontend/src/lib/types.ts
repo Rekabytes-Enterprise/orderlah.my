@@ -69,3 +69,18 @@ export type Order = {
   updatedAt: number;
   items: { id: number; productId: number | null; name: string; image: string | null; price: number; qty: number; note: string }[];
 };
+
+export type LoyaltyEntry = {
+  delta: number;
+  reason: "earned" | "redeemed" | "reversed";
+  orderCode: string | null;
+  createdAt: number;
+};
+
+export type Loyalty = {
+  name: string;
+  email: string | null;
+  balance: number;
+  valueSen: number;
+  history: LoyaltyEntry[];
+};
