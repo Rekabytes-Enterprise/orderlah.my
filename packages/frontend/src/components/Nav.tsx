@@ -1,7 +1,9 @@
 "use client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useEffect, useState } from "react";
 import { Home, Receipt, Search, ShoppingBag, User } from "lucide-react";
+import { api } from "../lib/api";
 import { useCart } from "../lib/cart";
 import { Logo } from "./Logo";
 
@@ -22,6 +24,34 @@ export function Nav({ signedIn = false }: { signedIn?: boolean }) {
   const pathname = usePathname();
   const { count } = useCart();
   const hidden = pathname.startsWith("/shop/") || pathname === "/checkout" || pathname === "/cart" || /^\/orders\/.+/.test(pathname);
+  const [pointsDot, setPointsDot] = useState(false);
+
+  // Dot the Profile tab when the wallet grew since it was last opened —
+  // cashback lands on completion, usually while the customer is elsewhere.
+  useEffect(() => {
+    let stop = false;
+    api<{ balance: number }>("/v1/loyalty")
+      .then((v) => {
+        if (stop) return;
+        const key = "orderlah.points.seen";
+        if (pathname === "/profile") {
+          localStorage.setItem(key, String(v.balance));
+          setPointsDot(false);
+          return;
+        }
+        const seen = localStorage.getItem(key);
+        if (seen === null) {
+          localStorage.setItem(key, String(v.balance));
+          return;
+        }
+        if (v.balance > Number(seen)) setPointsDot(true);
+      })
+      .catch(() => undefined); // Signed out or backend down: no dot.
+    return () => {
+      stop = true;
+    };
+  }, [pathname]);
+
   return (
     <>
       <header className="sticky top-0 z-30 hidden border-b border-line bg-white/85 backdrop-blur-xl md:block">
@@ -53,6 +83,9 @@ export function Nav({ signedIn = false }: { signedIn?: boolean }) {
                     <Icon size={22} strokeWidth={on ? 2.4 : 1.8} />
                     {href === "/cart" && count > 0 && (
                       <span className="absolute -top-1.5 -right-2.5 min-w-[18px] rounded-full bg-brand-500 px-1 text-center text-[10px] leading-[18px] text-white">{count}</span>
+                    )}
+                    {href === "/profile" && pointsDot && (
+                      <span className="absolute -top-0.5 -right-1.5 h-2.5 w-2.5 rounded-full bg-brand-500 ring-2 ring-white" />
                     )}
                   </span>
                   {label}
