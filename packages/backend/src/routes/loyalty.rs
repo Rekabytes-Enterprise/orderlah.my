@@ -81,11 +81,12 @@ async fn my_loyalty(
     let customer_id =
         customer_from_headers(&state, &headers).ok_or_else(ApiError::unauthorized_customer)?;
     let limit = query.limit.unwrap_or(20).clamp(1, 100);
-    let balance: i64 = sqlx::query_scalar("SELECT points_balance FROM customers WHERE id = $1")
+    let row = sqlx::query("SELECT name, email, points_balance FROM customers WHERE id = $1")
         .bind(customer_id)
         .fetch_optional(state.store.pool())
         .await?
         .ok_or_else(ApiError::unauthorized_customer)?;
+    let balance: i64 = row.get("points_balance");
     let rows = sqlx::query(
         "SELECT l.delta, l.reason, l.created_at, o.code FROM loyalty_ledger l
          LEFT JOIN orders o ON o.id = l.order_id
@@ -96,6 +97,8 @@ async fn my_loyalty(
     .fetch_all(state.store.pool())
     .await?;
     Ok(Json(json!({
+        "name": row.get::<String, _>("name"),
+        "email": row.get::<Option<String>, _>("email"),
         "balance": balance,
         "valueSen": balance, // 1 point = 1 sen
         "history": rows.iter().map(|r| json!({

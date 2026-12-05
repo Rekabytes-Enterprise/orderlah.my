@@ -1832,8 +1832,8 @@
         "tags": [
           "loyalty"
         ],
-        "summary": "Loyalty balance and history",
-        "description": "For the signed-in customer: current balance (2 points per RM 1 paid, 100 points = RM 1) and the most recent ledger entries with the order code each one came from.",
+        "summary": "Customer profile, loyalty balance and history",
+        "description": "For the signed-in customer: name and email, current balance (2 points per RM 1 paid, 100 points = RM 1) and the most recent ledger entries with the order code each one came from.",
         "operationId": "myLoyalty",
         "security": [
           {
@@ -2874,6 +2874,16 @@
       "Loyalty": {
         "type": "object",
         "properties": {
+          "name": {
+            "type": "string",
+            "description": "Customer name from the Reka Bytes identity."
+          },
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "balance": {
             "type": "integer",
             "format": "int64"
