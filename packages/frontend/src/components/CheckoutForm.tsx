@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, ArrowRight, Check, Gift, Loader2, Paperclip, QrCode, ShoppingBag, Truck, User } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, Gift, Loader2, Paperclip, QrCode, ShoppingBag, Truck, User, X } from "lucide-react";
 import { loadProfile, saveProfile, useCart } from "../lib/cart";
 import { api, ApiError, uploadReceipt } from "../lib/api";
 import { rm } from "../lib/format";
@@ -266,16 +266,24 @@ export function CheckoutForm({ signedIn, rekaWeb }: { signedIn: boolean; rekaWeb
               <p className="mt-1 text-xs text-mute">A screenshot of the <strong>payment confirmation</strong> from your bank or e-wallet app, or its PDF. Not the QR code itself.</p>
               <input ref={fileInput} type="file" accept=".png,.jpg,.jpeg,.webp,.gif,.pdf" className="hidden" onChange={attachReceipt} />
               {proof ? (
-                <div className="mt-3 flex items-center gap-2 rounded-xl bg-stone-50 px-3 py-2.5 text-sm">
-                  <Check size={16} className="text-emerald-600" />
-                  <span className="flex-1 truncate font-semibold">{proof.name}</span>
-                  <button type="button" onClick={() => fileInput.current?.click()} className="text-xs font-bold text-brand-600">Replace</button>
-                  <button type="button" aria-label="Remove receipt" onClick={() => setProof(null)} className="text-xs font-bold text-rose-600">Remove</button>
+                <div className="mt-3 flex items-center gap-2.5 rounded-2xl border border-emerald-200 bg-emerald-50/60 px-3 py-2">
+                  <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-emerald-500 text-white"><Check size={14} /></span>
+                  <span className="min-w-0 flex-1 truncate text-sm font-semibold">{proof.name}</span>
+                  <button type="button" onClick={() => fileInput.current?.click()} className="shrink-0 rounded-full border border-emerald-200 bg-white px-3 py-1.5 text-xs font-bold text-emerald-700 transition hover:bg-emerald-50">Replace</button>
+                  <button type="button" aria-label="Remove receipt" onClick={() => setProof(null)} className="grid h-7 w-7 shrink-0 place-items-center rounded-full text-mute transition hover:bg-rose-50 hover:text-rose-600"><X size={14} /></button>
                 </div>
               ) : (
-                <button type="button" disabled={uploading} onClick={() => fileInput.current?.click()} className="btn mt-3 w-full border border-line bg-white">
-                  {uploading ? <Loader2 size={16} className="animate-spin" /> : <Paperclip size={16} />}
-                  {uploading ? "Uploading…" : "Attach PNG, JPG or PDF"}
+                <button
+                  type="button"
+                  disabled={uploading}
+                  onClick={() => fileInput.current?.click()}
+                  className="mt-3 flex w-full flex-col items-center gap-2 rounded-2xl border-2 border-dashed border-line bg-canvas px-4 py-7 text-center transition hover:border-brand-200 hover:bg-brand-50/50 disabled:opacity-60"
+                >
+                  <span className="grid h-12 w-12 place-items-center rounded-full bg-white text-brand-500 shadow-card">
+                    {uploading ? <Loader2 size={20} className="animate-spin" /> : <Paperclip size={20} />}
+                  </span>
+                  <span className="text-sm font-bold">{uploading ? "Uploading receipt…" : "Tap to attach payment screenshot"}</span>
+                  <span className="text-xs text-mute">PNG, JPG, WebP, GIF or PDF · up to 5 MB</span>
                 </button>
               )}
             </section>
@@ -315,14 +323,19 @@ export function CheckoutForm({ signedIn, rekaWeb }: { signedIn: boolean; rekaWeb
             {error && <p role="alert" className="rounded-2xl bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-700 animate-fade">{error}</p>}
 
             <div className="pb-safe fixed inset-x-0 bottom-0 z-30 border-t border-line bg-white/95 backdrop-blur-xl">
-              <div className="mx-auto flex max-w-2xl items-center gap-4 px-4 py-4">
-                <div>
-                  <p className="text-xs text-mute">{proof ? "Receipt attached" : "Receipt required"}{pointsToUse > 0 && <span className="text-emerald-600"> · cashback −{rm(pointsToUse)}</span>}</p>
-                  <p className="text-xl font-extrabold">{rm(payable)}</p>
+              <div className="mx-auto flex max-w-2xl items-center gap-3 px-4 py-3 sm:gap-4 sm:py-4">
+                <div className="min-w-0 flex-1">
+                  {pointsToUse > 0 && (
+                    <p className="truncate text-xs font-semibold text-emerald-600">−{rm(pointsToUse)} cashback applied</p>
+                  )}
+                  <p className="truncate text-xl font-extrabold">
+                    {rm(payable)}
+                    {pointsToUse > 0 && <span className="ml-1.5 text-sm font-semibold text-mute line-through">{rm(subtotal)}</span>}
+                  </p>
                 </div>
-                <button disabled={busy || uploading || !proof || !qr} onClick={placeOrder} className="btn-primary flex-1 disabled:opacity-40">
+                <button disabled={busy || uploading || !proof || !qr} onClick={placeOrder} className="btn-primary shrink-0 px-5 sm:px-8 disabled:opacity-40">
                   {busy ? <Loader2 size={18} className="animate-spin" /> : <ShoppingBag size={18} />}
-                  {busy ? "Placing order…" : "Place order"}
+                  {busy ? "Placing…" : "Place order"}
                 </button>
               </div>
             </div>
