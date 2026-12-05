@@ -333,13 +333,14 @@ async fn create_order(
         i32::try_from(subtotal).map_err(|_| ApiError::invalid("Order total is too large"))?;
     let total = subtotal;
 
-    // Loyalty redemption: whole-RM blocks (100 points = RM 1 = 100 sen),
-    // never more than the order total, and only with a customer session.
+    // Loyalty redemption: any amount from the minimum up, capped by the
+    // order total, and only with a customer session.
     let points_to_use = input.points_to_use;
-    if points_to_use < 0 || (points_to_use != 0 && points_to_use % 100 != 0) {
-        return Err(ApiError::invalid(
-            "Points must be redeemed in blocks of 100 (RM 1)",
-        ));
+    if points_to_use < 0 || (points_to_use > 0 && points_to_use < super::loyalty::MIN_REDEEM_POINTS) {
+        return Err(ApiError::invalid(format!(
+            "Redeem at least {} points (RM 0.10)",
+            super::loyalty::MIN_REDEEM_POINTS
+        )));
     }
     if points_to_use > 0 && customer_id.is_none() {
         return Err(ApiError::unauthorized_customer());

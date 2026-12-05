@@ -25,7 +25,7 @@ export function CheckoutForm({ signedIn, rekaWeb }: { signedIn: boolean; rekaWeb
   const [shop, setShop] = useState<ShopDetail | null>(null);
   const [proof, setProof] = useState<{ url: string; name: string } | null>(null);
   const [balance, setBalance] = useState<number | null>(null);
-  const [redeem, setRedeem] = useState(0); // whole RM
+  const [usePoints, setUsePoints] = useState(false); // toggle: spend everything
   const [uploading, setUploading] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
 
@@ -59,11 +59,12 @@ export function CheckoutForm({ signedIn, rekaWeb }: { signedIn: boolean; rekaWeb
   }, [cart?.shopSlug]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const qr = shop?.paymentQr ?? null;
-  // The toggle redeems the whole-RM block the customer can afford; clamped
-  // here so a changing balance or cart can never make payable go negative.
-  const redeemRm = balance == null ? 0 : Math.min(redeem, Math.floor(balance / 100), Math.floor(subtotal / 100));
-  const maxRedeemRm = balance == null ? 0 : Math.min(Math.floor(balance / 100), Math.floor(subtotal / 100));
-  const payable = subtotal - redeemRm * 100;
+  // 1 point = 1 sen. The toggle spends the whole balance, capped by the
+  // order total; nothing can be redeemed below the 10-point minimum.
+  const redeemablePoints = balance == null ? 0 : Math.min(balance, subtotal);
+  const canRedeem = redeemablePoints >= 10;
+  const pointsToUse = usePoints && canRedeem ? redeemablePoints : 0;
+  const payable = subtotal - pointsToUse;
 
   function submitDetails(event: React.FormEvent) {
     event.preventDefault();
@@ -119,7 +120,7 @@ export function CheckoutForm({ signedIn, rekaWeb }: { signedIn: boolean; rekaWeb
           type: "delivery",
           deliveryAddress,
           paymentProof: proof.url,
-          pointsToUse: redeemRm * 100,
+          pointsToUse,
           note,
           items: cart.lines.map((l) => ({ productId: l.productId, qty: l.qty, note: l.note })),
         },
@@ -206,27 +207,36 @@ export function CheckoutForm({ signedIn, rekaWeb }: { signedIn: boolean; rekaWeb
 
         {step === "pay" && (
           <div className="space-y-4">
-            {maxRedeemRm > 0 && (
+            {balance !== null && balance > 0 && (
               <section className="rounded-3xl bg-white p-5 shadow-card">
                 <div className="flex items-center justify-between gap-4">
                   <div>
-                    <h2 className="font-extrabold flex items-center gap-2"><Gift size={18} className="text-brand-600" /> Use cashback</h2>
-                    <p className="text-xs text-mute">
-                      {balance} points available · up to {rm(maxRedeemRm * 100)} off this order
-                    </p>
-                    {redeemRm > 0 && (
-                      <p className="mt-1 text-sm font-bold text-emerald-600">−{rm(redeemRm * 100)} applied · pay {rm(payable)}</p>
+                    <h2 className="font-extrabold flex items-center gap-2"><Gift size={18} className={canRedeem ? "text-brand-600" : "text-stone-300"} /> Use cashback</h2>
+                    {canRedeem ? (
+                      <>
+                        <p className="text-xs text-mute">
+                          {balance.toLocaleString("en-MY")} points · {pointsToUse === 0 || redeemablePoints < balance ? `worth ${rm(redeemablePoints)} off this order` : `all ${redeemablePoints.toLocaleString("en-MY")} points off`}
+                        </p>
+                        {pointsToUse > 0 && (
+                          <p className="mt-1 text-sm font-bold text-emerald-600">−{rm(pointsToUse)} applied · pay {rm(payable)}</p>
+                        )}
+                      </>
+                    ) : (
+                      <p className="text-xs text-mute">
+                        {balance} points so far — 10 points (RM 0.10) is the minimum to redeem.
+                      </p>
                     )}
                   </div>
                   <button
                     type="button"
                     role="switch"
-                    aria-checked={redeemRm > 0}
-                    aria-label="Use cashback points"
-                    onClick={() => setRedeem((r) => (r > 0 ? 0 : maxRedeemRm))}
-                    className={`relative h-8 w-14 shrink-0 rounded-full transition-colors ${redeemRm > 0 ? "bg-emerald-500" : "bg-stone-200"}`}
+                    aria-checked={pointsToUse > 0}
+                    disabled={!canRedeem}
+                    aria-label="Use all cashback points"
+                    onClick={() => setUsePoints((v) => !v)}
+                    className={`relative h-8 w-14 shrink-0 rounded-full transition-colors ${!canRedeem ? "bg-stone-100" : pointsToUse > 0 ? "bg-emerald-500" : "bg-stone-200"}`}
                   >
-                    <span className={`absolute top-1 grid h-6 w-6 place-items-center rounded-full bg-white shadow transition-all ${redeemRm > 0 ? "left-7" : "left-1"}`} />
+                    <span className={`absolute top-1 grid h-6 w-6 place-items-center rounded-full bg-white shadow transition-all ${!canRedeem ? "left-1 opacity-60" : pointsToUse > 0 ? "left-7" : "left-1"}`} />
                   </button>
                 </div>
               </section>
@@ -240,9 +250,9 @@ export function CheckoutForm({ signedIn, rekaWeb }: { signedIn: boolean; rekaWeb
                   <img src={qr} alt="Payment QR code" className="h-56 w-56 rounded-2xl bg-white object-contain p-3 shadow-card" />
                   <p className="mt-3 flex items-baseline gap-2">
                     <span className="text-3xl font-extrabold tracking-tight">{rm(payable)}</span>
-                    {redeemRm > 0 && <span className="text-base font-semibold text-mute line-through">{rm(subtotal)}</span>}
+                    {pointsToUse > 0 && <span className="text-base font-semibold text-mute line-through">{rm(subtotal)}</span>}
                   </p>
-                  <p className="text-xs text-mute">Pay exactly this amount via DuitNow or FPX{redeemRm > 0 ? " — cashback already deducted" : ""}</p>
+                  <p className="text-xs text-mute">Pay exactly this amount via DuitNow or FPX{pointsToUse > 0 ? " — cashback already deducted" : ""}</p>
                 </div>
               </section>
             ) : (
@@ -288,11 +298,11 @@ export function CheckoutForm({ signedIn, rekaWeb }: { signedIn: boolean; rekaWeb
                 <span>Total ({count} {count === 1 ? "item" : "items"})</span>
                 <span>{rm(subtotal)}</span>
               </div>
-              {redeemRm > 0 && (
+              {pointsToUse > 0 && (
                 <>
                   <div className="mt-1.5 flex justify-between text-sm">
-                    <span className="font-semibold text-emerald-700">Cashback applied</span>
-                    <span className="font-bold text-emerald-700">−{rm(redeemRm * 100)}</span>
+                    <span className="font-semibold text-emerald-700">Cashback applied ({pointsToUse.toLocaleString("en-MY")} pts)</span>
+                    <span className="font-bold text-emerald-700">−{rm(pointsToUse)}</span>
                   </div>
                   <div className="mt-1.5 flex justify-between font-extrabold">
                     <span>Payable</span>
@@ -307,7 +317,7 @@ export function CheckoutForm({ signedIn, rekaWeb }: { signedIn: boolean; rekaWeb
             <div className="pb-safe fixed inset-x-0 bottom-0 z-30 border-t border-line bg-white/95 backdrop-blur-xl">
               <div className="mx-auto flex max-w-2xl items-center gap-4 px-4 py-4">
                 <div>
-                  <p className="text-xs text-mute">{proof ? "Receipt attached" : "Receipt required"}{redeemRm > 0 && <span className="text-emerald-600"> · cashback −{rm(redeemRm * 100)}</span>}</p>
+                  <p className="text-xs text-mute">{proof ? "Receipt attached" : "Receipt required"}{pointsToUse > 0 && <span className="text-emerald-600"> · cashback −{rm(pointsToUse)}</span>}</p>
                   <p className="text-xl font-extrabold">{rm(payable)}</p>
                 </div>
                 <button disabled={busy || uploading || !proof || !qr} onClick={placeOrder} className="btn-primary flex-1 disabled:opacity-40">

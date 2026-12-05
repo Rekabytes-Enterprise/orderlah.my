@@ -3,7 +3,7 @@
   "info": {
     "title": "orderlah.my API",
     "version": "1.0.0",
-    "description": "All endpoints live under the `/v1` prefix and keep that version in the URL. `/v1/*` is the public customer API. `/v1/shop/*` is the seller API and needs a bearer token from the Reka Bytes sign-in (`POST /v1/shop/auth/callback`). Prices are integers in sen (RM 1.00 = 100). Errors always come back as `{ \"error\": { \"message\": \"...\" } }`. The customer and shop Next apps proxy these routes same-origin as `/api/v1/*` and `/api/v1/shop/*`; the browser never calls the backend directly. Sellers sign in and register only with a Reka Bytes account (OIDC authorization code + PKCE); there is no password sign-in. Checkout is delivery-first (pickup and dine-in remain); when a shop publishes a payment QR the customer scans it, uploads the receipt via /v1/receipts and attaches it to the order. New orders are delivery-only with QR payment: the customer scans the shop's QR, uploads the receipt, and gets a per-shop sequential code like RE0001. The cart is server-side (GET/PUT/DELETE /v1/cart, keyed by the customer session) and order status streams over SSE instead of polling. Loyalty: every completed order credits 2 points per RM 1 paid to the customer's cross-shop wallet; redemptions (blocks of 100 points) reduce the payable amount the shop's QR asks for."
+    "description": "All endpoints live under the `/v1` prefix and keep that version in the URL. `/v1/*` is the public customer API. `/v1/shop/*` is the seller API and needs a bearer token from the Reka Bytes sign-in (`POST /v1/shop/auth/callback`). Prices are integers in sen (RM 1.00 = 100). Errors always come back as `{ \"error\": { \"message\": \"...\" } }`. The customer and shop Next apps proxy these routes same-origin as `/api/v1/*` and `/api/v1/shop/*`; the browser never calls the backend directly. Sellers sign in and register only with a Reka Bytes account (OIDC authorization code + PKCE); there is no password sign-in. Checkout is delivery-first (pickup and dine-in remain); when a shop publishes a payment QR the customer scans it, uploads the receipt via /v1/receipts and attaches it to the order. New orders are delivery-only with QR payment: the customer scans the shop's QR, uploads the receipt, and gets a per-shop sequential code like RE0001. The cart is server-side (GET/PUT/DELETE /v1/cart, keyed by the customer session) and order status streams over SSE instead of polling. Loyalty: every completed order credits 2 points per RM 1 paid to the customer's cross-shop wallet; redemptions (minimum 10 points, 1 point = 1 sen) reduce the payable amount the shop's QR asks for."
   },
   "servers": [
     {
@@ -27,7 +27,7 @@
     },
     {
       "name": "loyalty",
-      "description": "Platform-wide 2% cashback: 2 points per RM 1 paid, 100 points = RM 1, earned on completion, redeemable at checkout in RM blocks."
+      "description": "Platform-wide 2% cashback: 2 points per RM 1 paid, 100 points = RM 1, earned on completion, redeemable at checkout from 10 points (RM 0.10)."
     },
     {
       "name": "auth",
@@ -2457,7 +2457,7 @@
           "pointsToUse": {
             "type": "integer",
             "minimum": 0,
-            "description": "Loyalty points to redeem; whole-RM blocks of 100 only, up to the order total, and never more than the balance. Discount equals the points (1 point = 1 sen)."
+            "description": "Loyalty points to redeem; 1 point = 1 sen, minimum 10, up to the order total and never more than the balance. Discount equals the points."
           }
         },
         "required": [

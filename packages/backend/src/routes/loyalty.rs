@@ -21,6 +21,8 @@ use crate::{
 
 pub const POINTS_PER_RM: i64 = 2;
 pub const POINTS_PER_SEN: i64 = 1; // redemption value: 1 point = 1 sen
+/// Smallest redemption allowed at checkout (RM 0.10).
+pub const MIN_REDEEM_POINTS: i64 = 10;
 
 pub fn router() -> Router<AppState> {
     Router::new().route("/", get(my_loyalty))
