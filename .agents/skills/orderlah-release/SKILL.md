@@ -74,6 +74,7 @@ Cloudflare routes to `10.0.0.1:<port>` stop working.
 | backend  | `50210` | `api.orderlah.my`         |
 | frontend | `50211` | `orderlah.my`             |
 | shop     | `50212` | `shop.orderlah.my`        |
+| admin    | `50213` | `admin.orderlah.my`       |
 
 Do not use 50200 anywhere: `hitl-web` holds `0.0.0.0:50200` on `rkb`. The
 frontend and shop reach the backend inside the compose network at
@@ -81,7 +82,7 @@ frontend and shop reach the backend inside the compose network at
 clients outside the stack.
 
 Secrets are in `.env` (`POSTGRES_PASSWORD`, `ORDERLAH_VERSION`),
-`backend.env`, `frontend.env` and `shop.env`, all mode 600. Never print them, never copy them
+`backend.env`, `frontend.env`, `shop.env` and `admin.env`, all mode 600. Never print them, never copy them
 off `rkb`, and never replace them during a redeploy.
 
 1. Back up the database and uploads:
@@ -147,6 +148,8 @@ creates secrets or Cloudflare hostnames.
    - `backend.env`: `ENV=production`,
      `DATABASE_URL=postgresql://orderlah:<POSTGRES_PASSWORD>@postgres:5432/orderlah?sslmode=disable`,
      `SHOP_TIMEZONE=Asia/Kuala_Lumpur`, `SHOP_TOKEN_SECRET=<generated>`,
+     `ADMIN_PASSWORD=<passphrase 12+>` and `ADMIN_TOKEN_SECRET=<generated>`
+     (both empty keeps the admin API and the admin app off),
      with no `SHOP_USERNAME` or `SHOP_PASSWORD`: sellers sign in and
      register only through Reka Bytes. Reka sign-in needs `REKA_AUTH_ISSUER`, `REKA_AUTH_CLIENT_ID`,
      `REKA_AUTH_CLIENT_SECRET` (32+) and `SHOP_CONSOLE_URL=https://shop.orderlah.my`;
@@ -162,14 +165,20 @@ creates secrets or Cloudflare hostnames.
      recognised.
    - `shop.env`: `ENV=production`, the same `SHOP_TOKEN_SECRET`,
      `SHOP_URL=https://orderlah.my`.
+   - `admin.env`: `ENV=production`, `BACKEND_URL=http://backend:50210` and the
+     same `ADMIN_TOKEN_SECRET` as `backend.env`. The super-admin console is
+     `admin.orderlah.my`; its sign-in key is `ADMIN_PASSWORD` in `backend.env`
+     (12+ characters, generated once, kept only there). Leave both admin
+     values empty to keep the admin API off.
 3. Write `compose.yaml` (mode 600):
 
    ```yaml
-   # orderlah.my on rkb: Postgres, backend, frontend (customer) and shop (console).
+   # orderlah.my on rkb: Postgres, backend, frontend (customer), shop (console) and admin (platform owner).
    # Cloudflare tunnel public hostnames:
-   #   orderlah.my      -> http://10.0.0.1:50211
-   #   api.orderlah.my  -> http://10.0.0.1:50210
-   #   shop.orderlah.my -> http://10.0.0.1:50212
+   #   orderlah.my       -> http://10.0.0.1:50211
+   #   api.orderlah.my   -> http://10.0.0.1:50210
+   #   shop.orderlah.my  -> http://10.0.0.1:50212
+   #   admin.orderlah.my -> http://10.0.0.1:50213
    # Upgrade: set ORDERLAH_VERSION in .env, then `docker compose up -d`.
    name: orderlah
 
@@ -228,6 +237,18 @@ creates secrets or Cloudflare hostnames.
            condition: service_healthy
        restart: unless-stopped
 
+     admin:
+       image: ghcr.io/rekabytes-enterprise/orderlah-admin:${ORDERLAH_VERSION:?Set ORDERLAH_VERSION in .env}
+       env_file: ./admin.env
+       environment:
+         BACKEND_URL: http://backend:50210
+       ports:
+         - "10.0.0.1:50213:50213"
+       depends_on:
+         backend:
+           condition: service_healthy
+       restart: unless-stopped
+
    volumes:
      postgres-data:
      uploads:
@@ -248,6 +269,7 @@ token. Routes, set up 2026-12-01:
 | 1     | `orderlah.my`      | `http://10.0.0.1:50211`  |
 | 2     | `api.orderlah.my`  | `http://10.0.0.1:50210`  |
 | 3     | `shop.orderlah.my` | `http://10.0.0.1:50212`  |
+| 4     | `admin.orderlah.my` | `http://10.0.0.1:50213` |
 
 ## Reka Bytes clients
 
