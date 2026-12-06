@@ -51,6 +51,10 @@ pub fn router(state: AppState) -> Router<AppState> {
             "/uploads",
             post(upload).layer(DefaultBodyLimit::max(MAX_UPLOAD_BYTES + 64 * 1024)),
         )
+        .route(
+            "/photos",
+            post(upload_photo).layer(DefaultBodyLimit::max(MAX_UPLOAD_BYTES + 64 * 1024)),
+        )
         .route("/shops", get(list_shops).post(create_shop))
         .route(
             "/shops/{id}",
@@ -300,6 +304,53 @@ async fn upload(
         return Ok((StatusCode::CREATED, Json(json!({ "url": url }))));
     }
     Err(ApiError::invalid("Choose an image to upload"))
+}
+
+/// Delivery-proof photos: same rules as uploads but ALWAYS the private local
+/// volume, never the public CDN — a packed bag at someone's door is not
+/// marketing material. Served back only through the apps' /uploads proxies.
+async fn upload_photo(
+    State(state): State<AppState>,
+    mut form: Multipart,
+) -> ApiResult<(StatusCode, Json<Value>)> {
+    while let Some(field) = form
+        .next_field()
+        .await
+        .map_err(|_| ApiError::invalid("Could not read the upload"))?
+    {
+        if field.name() != Some("file") {
+            continue;
+        }
+        let bytes = field.bytes().await.map_err(|_| {
+            ApiError::new(
+                StatusCode::PAYLOAD_TOO_LARGE,
+                "Photo must be 5 MB or smaller",
+            )
+        })?;
+        if bytes.len() > MAX_UPLOAD_BYTES {
+            return Err(ApiError::new(
+                StatusCode::PAYLOAD_TOO_LARGE,
+                "Photo must be 5 MB or smaller",
+            ));
+        }
+        let ext = image_extension(&bytes)
+            .ok_or_else(|| ApiError::invalid("Use a JPG, PNG, WebP, GIF or AVIF photo"))?;
+        let name = format!("{}.{ext}", uuid::Uuid::new_v4());
+        tokio::fs::write(state.config.upload_dir.join(&name), &bytes)
+            .await
+            .map_err(|error| {
+                tracing::error!(%error, "could not save delivery photo");
+                ApiError::new(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "Could not save the photo",
+                )
+            })?;
+        return Ok((
+            StatusCode::CREATED,
+            Json(json!({ "url": format!("/uploads/{name}") })),
+        ));
+    }
+    Err(ApiError::invalid("Choose a photo to upload"))
 }
 
 // ---------------------------------------------------------------- shops
@@ -988,6 +1039,8 @@ struct OrderUpdate {
     status: Option<String>,
     #[serde(default)]
     payment_status: Option<String>,
+    #[serde(default)]
+    delivery_photos: Option<Vec<String>>,
 }
 
 async fn update_order(
@@ -1006,6 +1059,18 @@ async fn update_order(
     {
         return Err(ApiError::invalid("Unknown payment status"));
     }
+    if let Some(photos) = &input.delivery_photos {
+        if photos.len() > 2 {
+            return Err(ApiError::invalid("Up to 2 delivery photos per order"));
+        }
+        for p in photos {
+            if !p.starts_with("/uploads/") || p.contains("..") {
+                return Err(ApiError::invalid(
+                    "Delivery photos must be images you just uploaded",
+                ));
+            }
+        }
+    }
     let mut tx = state.store.tx().await?;
     // Read the current row under the transaction so loyalty transitions are
     // applied exactly once, with ownership enforced.
@@ -1021,12 +1086,14 @@ async fn update_order(
     .ok_or_else(|| ApiError::not_found("Order not found"))?;
     let n = sqlx::query(&format!(
         "UPDATE orders SET status = COALESCE($1, status), payment_status = COALESCE($2, payment_status),
+           delivery_photos = COALESCE($3, delivery_photos),
            updated_at = EXTRACT(EPOCH FROM now())::BIGINT
-         WHERE id = $3 AND {}",
-        scope("shop_id", 4)
+         WHERE id = $4 AND {}",
+        scope("shop_id", 5)
     ))
     .bind(&input.status)
     .bind(&input.payment_status)
+    .bind(&input.delivery_photos)
     .bind(&id)
     .bind(user.0)
     .execute(&mut *tx)

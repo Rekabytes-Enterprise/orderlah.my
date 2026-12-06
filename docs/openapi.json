@@ -982,6 +982,77 @@
         }
       }
     },
+    "/v1/shop/photos": {
+      "post": {
+        "tags": [
+          "shop"
+        ],
+        "summary": "Upload a delivery-proof photo",
+        "description": "multipart/form-data with a `file` field. Max 5 MB; JPG, PNG, WebP, GIF or AVIF by magic bytes. Always stored on the private local uploads volume (never the public CDN) and returned as `/uploads/<name>`; pass up to two of these as `deliveryPhotos` when patching the order.",
+        "security": [
+          {
+            "ShopToken": []
+          }
+        ],
+        "operationId": "shopUploadPhoto",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  }
+                },
+                "required": [
+                  "file"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Stored.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "url": {
+                      "type": "string",
+                      "example": "/uploads/6f1c...b2.jpg"
+                    }
+                  },
+                  "required": [
+                    "url"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "413": {
+            "description": "Photo over 5 MB.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/shop/shops": {
       "get": {
         "tags": [
@@ -1617,7 +1688,7 @@
           "shop"
         ],
         "summary": "Move an order along",
-        "description": "Set `status` and/or `paymentStatus`. Only the given fields change; `updated_at` moves.",
+        "description": "Set `status` and/or `paymentStatus`, and/or replace `deliveryPhotos`. Only the given fields change; `updated_at` moves.",
         "security": [
           {
             "ShopToken": []
@@ -2329,6 +2400,14 @@
             ],
             "description": "Uploaded receipt; the seller confirms payment against it."
           },
+          "deliveryPhotos": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 2,
+            "description": "Up to 2 private /uploads/... photos the seller attaches as proof of delivery; empty until then. Shown to the customer once the order is completed."
+          },
           "paymentSubmittedAt": {
             "type": [
               "integer",
@@ -2663,6 +2742,14 @@
               "unpaid",
               "paid"
             ]
+          },
+          "deliveryPhotos": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 2,
+            "description": "Replace the order's proof-of-delivery photos with these /uploads/... paths from POST /v1/shop/photos. Only the array is stored as given; omit to leave it untouched."
           }
         }
       },
