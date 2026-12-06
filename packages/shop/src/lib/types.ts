@@ -54,6 +54,7 @@ export type Order = {
   tableNo: string | null;
   deliveryAddress: string | null;
   paymentProof: string | null;
+  deliveryPhotos: string[];
   paymentSubmittedAt: number | null;
   pointsUsed: number;
   pointsDiscount: number;

@@ -6,7 +6,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 // "session" is only DELETE (sign-out); sellers sign in through /auth/start.
-const RESOURCES = new Set(["session", "overview", "uploads", "shops", "categories", "products", "orders"]);
+const RESOURCES = new Set(["session", "overview", "uploads", "photos", "shops", "categories", "products", "orders"]);
 
 function error(status: number, message: string) {
   return NextResponse.json({ error: { message } }, { status, headers: { "Cache-Control": "no-store" } });
@@ -44,7 +44,7 @@ async function handle(request: NextRequest, context: { params: Promise<{ path: s
   const token = store.get(config.cookieName)?.value ?? "";
   if (!verifyToken(token, config.tokenSecret)) return error(401, "Your session has expired. Please sign in again.");
 
-  const upload = first === "uploads";
+  const upload = first === "uploads" || first === "photos";
   const sse = path[path.length - 1] === "events";
   let body: Uint8Array | undefined;
   const contentType = request.headers.get("content-type") ?? "";

@@ -1,9 +1,10 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { BellRing, Check, ChefHat, Clock, Gift, MessageSquareText, Paperclip, Phone, Store, Truck, Utensils, X } from "lucide-react";
-import { shopApi } from "../lib/api";
+import { BellRing, Camera, Check, ChefHat, Clock, Gift, ImagePlus, Loader2, MessageSquareText, Paperclip, Phone, Store, Truck, Utensils, X } from "lucide-react";
+import { shopApi, uploadPhoto } from "../lib/api";
 import { clock, rm, timeAgo } from "../lib/format";
 import type { Order, OrderStatus, Shop } from "../lib/types";
+import { Img } from "./Img";
 import { Confirm, Empty, ErrorNote, PageTitle, StatusPill } from "./ui";
 
 const TABS = [
@@ -95,7 +96,7 @@ export function OrdersBoard({ initialShops, initialOrders }: { initialShops: Sho
     return () => source.close();
   }, []);
 
-  async function update(order: Order, patch: { status?: OrderStatus; paymentStatus?: "paid" | "unpaid" }) {
+  async function update(order: Order, patch: { status?: OrderStatus; paymentStatus?: "paid" | "unpaid"; deliveryPhotos?: string[] }) {
     setBusy(order.id);
     try {
       const next = await shopApi<Order>(`/orders/${order.id}`, "PATCH", patch);
@@ -107,6 +108,38 @@ export function OrdersBoard({ initialShops, initialOrders }: { initialShops: Sho
       setBusy("");
       setCancelling(null);
     }
+  }
+
+  // Delivery proof: one hidden input shared by all cards; photoTarget says
+  // which order the picked file belongs to.
+  const photoInput = useRef<HTMLInputElement>(null);
+  const [photoTarget, setPhotoTarget] = useState("");
+  const [photoBusy, setPhotoBusy] = useState("");
+
+  function pickPhoto(order: Order) {
+    setPhotoTarget(order.id);
+    photoInput.current?.click();
+  }
+
+  async function onPhotoFile(event: React.ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    const order = orders.find((o) => o.id === photoTarget);
+    if (!file || !order) return;
+    setPhotoBusy(order.id);
+    setError("");
+    try {
+      const url = await uploadPhoto(file);
+      await update(order, { deliveryPhotos: [...order.deliveryPhotos, url].slice(0, 2) });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not upload the photo.");
+    } finally {
+      setPhotoBusy("");
+    }
+  }
+
+  function removePhoto(order: Order, url: string) {
+    void update(order, { deliveryPhotos: order.deliveryPhotos.filter((p) => p !== url) });
   }
 
   return (
@@ -189,6 +222,40 @@ export function OrdersBoard({ initialShops, initialOrders }: { initialShops: Sho
                     <p className="mt-0.5 whitespace-pre-line break-words text-sm">{o.note}</p>
                   </div>
                 )}
+                {o.type === "delivery" && (o.status === "pending" || o.status === "preparing" || o.status === "ready") && (
+                  o.deliveryPhotos.length === 0 ? (
+                    <div className="mx-5 mb-4 rounded-2xl border-2 border-dashed border-line bg-canvas px-4 py-4 text-center">
+                      <span className="mx-auto grid h-10 w-10 place-items-center rounded-full bg-white text-brand-500 shadow-card"><Camera size={18} /></span>
+                      <p className="mt-2 text-sm font-bold">Delivery photo</p>
+                      <p className="mt-0.5 text-xs text-mute">Snap the packed order before it leaves — the customer sees it as proof.</p>
+                      <button type="button" disabled={photoBusy === o.id} onClick={() => pickPhoto(o)} className="mt-3 inline-flex items-center gap-2 rounded-xl border border-line bg-white px-4 py-2 text-sm font-semibold transition hover:bg-stone-50 disabled:opacity-50">
+                        {photoBusy === o.id ? <Loader2 size={15} className="animate-spin" /> : <ImagePlus size={15} />} {photoBusy === o.id ? "Uploading…" : "Add photo"}
+                      </button>
+                      <p className="mt-2 text-[11px] text-mute">up to 2 photos</p>
+                    </div>
+                  ) : (
+                    <div className="mx-5 mb-4 rounded-2xl border border-emerald-200 bg-emerald-50/60 p-3">
+                      <p className="text-sm font-bold text-emerald-800">
+                        {o.deliveryPhotos.length} of 2 photos{o.deliveryPhotos.length >= 2 ? " — maximum reached" : ""}
+                      </p>
+                      <div className="mt-2.5 flex gap-3">
+                        {o.deliveryPhotos.map((p, i) => (
+                          <div key={p} className="relative flex-1">
+                            <Img src={p} alt="" className="h-20 w-full rounded-xl" />
+                            <span className="absolute left-1.5 top-1.5 rounded-full bg-black/55 px-1.5 text-[10px] font-bold text-white">{i + 1}</span>
+                            <button type="button" aria-label="Remove photo" disabled={photoBusy === o.id} onClick={() => removePhoto(o, p)} className="absolute right-1.5 top-1.5 grid h-6 w-6 place-items-center rounded-full bg-white/95 text-rose-600 shadow-sm transition hover:bg-rose-50"><X size={12} /></button>
+                          </div>
+                        ))}
+                        {o.deliveryPhotos.length < 2 && (
+                          <button type="button" aria-label="Add another photo" disabled={photoBusy === o.id} onClick={() => pickPhoto(o)} className="grid h-20 flex-1 place-items-center rounded-xl border-2 border-dashed border-emerald-200 bg-white text-emerald-700 transition hover:bg-emerald-50 disabled:opacity-50">
+                            {photoBusy === o.id ? <Loader2 size={16} className="animate-spin" /> : <Camera size={16} />}
+                          </button>
+                        )}
+                      </div>
+                      <p className="mt-2 text-xs text-emerald-700">The customer gets these the moment you mark it delivered.</p>
+                    </div>
+                  )
+                )}
                 <footer className="mt-auto border-t border-line px-5 py-4">
                   <div className="flex items-center justify-between text-sm">
                     <span className="font-extrabold">{o.pointsDiscount > 0 ? rm(o.payable) : rm(o.total)}{o.pointsDiscount > 0 && <span className="ml-1 text-xs font-semibold text-mute line-through">{rm(o.total)}</span>}</span>
@@ -230,6 +297,7 @@ export function OrdersBoard({ initialShops, initialOrders }: { initialShops: Sho
           })}
         </div>
       )}
+      <input ref={photoInput} type="file" accept=".png,.jpg,.jpeg,.webp,.gif,.avif" className="hidden" onChange={onPhotoFile} />
       {cancelling && (
         <Confirm
           title={`Cancel ${cancelling.code}?`}

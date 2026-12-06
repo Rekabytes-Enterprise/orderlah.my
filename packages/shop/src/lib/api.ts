@@ -38,3 +38,12 @@ export async function uploadImage(file: File): Promise<string> {
   const result = await send<{ url: string }>("/uploads", { method: "POST", body: form });
   return result.url;
 }
+
+/** Delivery-proof photo: always stored on the private uploads volume. */
+export async function uploadPhoto(file: File): Promise<string> {
+  if (file.size > 5 * 1024 * 1024) throw new ApiError(413, "Photo must be 5 MB or smaller");
+  const form = new FormData();
+  form.append("file", file);
+  const result = await send<{ url: string }>("/photos", { method: "POST", body: form });
+  return result.url;
+}
