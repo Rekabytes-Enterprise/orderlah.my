@@ -7,6 +7,7 @@ const files = [
   "packages/frontend/package.json",
   "packages/backend/package.json",
   "packages/shop/package.json",
+  "packages/admin/package.json",
   "packages/db/package.json",
 ];
 try {
