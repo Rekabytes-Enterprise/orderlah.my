@@ -14,6 +14,15 @@ pub struct Admin {
     pub token_secret: String,
 }
 
+/// Web push (VAPID) for seller order alerts. Both VAPID keys together turn
+/// it on; empty keeps it off and the console falls back to chime + poll.
+#[derive(Clone)]
+pub struct Push {
+    pub public_key: String,
+    pub private_key: String,
+    pub subject: String,
+}
+
 /// Reka Bytes OIDC settings (rekabytes-auth), same contract as Rooxcode's
 /// AccountLogin. None turns Reka sign-in off, and then nobody can sign in.
 pub struct Reka {
@@ -35,6 +44,8 @@ pub struct Config {
     pub shop: Option<Shop>,
     /// None turns the admin API off.
     pub admin: Option<Admin>,
+    /// None turns web push off.
+    pub push: Option<Push>,
     pub reka: Option<Reka>,
     /// Reka Bytes client for customer sign-in on orderlah.my. None keeps
     /// checkout open to anonymous device orders (development fallback).
@@ -100,6 +111,20 @@ impl Config {
             }
             _ => return Err("ADMIN_PASSWORD and ADMIN_TOKEN_SECRET must be set together".into()),
         };
+        let vapid_public = var("VAPID_PUBLIC_KEY");
+        let vapid_private = var("VAPID_PRIVATE_KEY");
+        let push = match (vapid_public.is_empty(), vapid_private.is_empty()) {
+            (true, true) => None,
+            (false, false) => Some(Push {
+                public_key: vapid_public,
+                private_key: vapid_private,
+                subject: match var("VAPID_SUBJECT").as_str() {
+                    "" => "mailto:admin@orderlah.my".to_owned(),
+                    v => v.to_owned(),
+                },
+            }),
+            _ => return Err("VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY must be set together".into()),
+        };
         let reka = reka_from_env(
             var,
             production,
@@ -126,6 +151,7 @@ impl Config {
             timezone,
             shop,
             admin,
+            push,
             reka,
             reka_web,
             r2,

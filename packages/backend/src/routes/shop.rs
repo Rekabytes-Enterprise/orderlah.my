@@ -78,6 +78,10 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route("/orders", get(list_orders))
         .route("/orders/events", get(super::events::shop_events))
         .route("/orders/{id}", patch(update_order))
+        .route(
+            "/push",
+            get(push_info).post(push_subscribe).delete(push_unsubscribe),
+        )
         .route_layer(middleware::from_fn_with_state(state.clone(), require_shop));
     // Sellers sign in and register only through Reka Bytes (OIDC).
     Router::new()
@@ -1157,6 +1161,78 @@ async fn update_order(
         order["id"].as_str().unwrap_or(""),
     );
     Ok(Json(order))
+}
+
+// ---------------------------------------------------------------- push
+
+/// GET /v1/shop/push — is web push available on this deployment, and with
+/// which VAPID key should the browser subscribe?
+async fn push_info(State(state): State<AppState>) -> Json<Value> {
+    Json(match &state.config.push {
+        Some(p) => json!({ "enabled": true, "publicKey": p.public_key }),
+        None => json!({ "enabled": false, "publicKey": Value::Null }),
+    })
+}
+
+#[derive(Deserialize)]
+struct PushKeys {
+    p256dh: String,
+    auth: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct PushInput {
+    endpoint: String,
+    keys: Option<PushKeys>,
+}
+
+async fn push_subscribe(
+    State(state): State<AppState>,
+    Extension(user): Extension<SellerAuth>,
+    Json(input): Json<PushInput>,
+) -> ApiResult<StatusCode> {
+    let endpoint = input.endpoint.trim();
+    if endpoint.len() > 2048 || !endpoint.starts_with("https://") {
+        return Err(ApiError::invalid(
+            "Push endpoint must be an https:// address",
+        ));
+    }
+    let keys = input
+        .keys
+        .ok_or_else(|| ApiError::invalid("Missing subscription keys"))?;
+    if keys.p256dh.is_empty()
+        || keys.auth.is_empty()
+        || keys.p256dh.len() > 256
+        || keys.auth.len() > 256
+    {
+        return Err(ApiError::invalid("Invalid subscription keys"));
+    }
+    sqlx::query(
+        "INSERT INTO push_subscriptions (seller_id, endpoint, p256dh, auth)
+         VALUES ($1, $2, $3, $4)
+         ON CONFLICT (endpoint) DO UPDATE SET seller_id = $1, p256dh = $3, auth = $4",
+    )
+    .bind(user.0)
+    .bind(endpoint)
+    .bind(&keys.p256dh)
+    .bind(&keys.auth)
+    .execute(state.store.pool())
+    .await?;
+    Ok(StatusCode::CREATED)
+}
+
+async fn push_unsubscribe(
+    State(state): State<AppState>,
+    Extension(user): Extension<SellerAuth>,
+    Json(input): Json<PushInput>,
+) -> ApiResult<StatusCode> {
+    sqlx::query("DELETE FROM push_subscriptions WHERE endpoint = $1 AND seller_id = $2")
+        .bind(input.endpoint.trim())
+        .bind(user.0)
+        .execute(state.store.pool())
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[cfg(test)]

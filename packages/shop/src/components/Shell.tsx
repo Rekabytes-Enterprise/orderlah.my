@@ -6,6 +6,7 @@ import { ExternalLink, LayoutDashboard, LogOut, Package, Receipt, Store } from "
 import { shopApi } from "../lib/api";
 import type { Order } from "../lib/types";
 import { Logo } from "./Logo";
+import { AlertBell } from "./AlertBell";
 
 const NAV = [
   { href: "/", label: "Overview", icon: LayoutDashboard },
@@ -65,6 +66,7 @@ export function Shell({ children, shopUrl, initialPending }: { children: React.R
           ))}
         </nav>
         <div className="mt-auto space-y-1 border-t border-line pt-4">
+          <AlertBell className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold text-stone-600 hover:bg-stone-100" withLabel />
           <a href={shopUrl} target="_blank" rel="noreferrer" className="flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold text-stone-600 hover:bg-stone-100">
             <ExternalLink size={18} /> View shop
           </a>
@@ -76,7 +78,10 @@ export function Shell({ children, shopUrl, initialPending }: { children: React.R
 
       <header className="sticky top-0 z-20 flex items-center justify-between border-b border-line bg-white px-4 pb-3 pt-[max(env(safe-area-inset-top),0.75rem)] lg:hidden">
         <Logo suffix="shop" />
-        <button onClick={signOut} aria-label="Sign out" className="grid h-9 w-9 place-items-center rounded-full hover:bg-stone-100"><LogOut size={18} /></button>
+        <div className="flex items-center gap-1">
+          <AlertBell className="grid h-9 w-9 place-items-center rounded-full hover:bg-stone-100" />
+          <button onClick={signOut} aria-label="Sign out" className="grid h-9 w-9 place-items-center rounded-full hover:bg-stone-100"><LogOut size={18} /></button>
+        </div>
       </header>
 
       <main className="mx-auto max-w-6xl px-4 pt-6 pb-28 lg:px-10 lg:pt-10 lg:pb-12">{children}</main>

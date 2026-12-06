@@ -1053,6 +1053,147 @@
         }
       }
     },
+    "/v1/shop/push": {
+      "get": {
+        "tags": [
+          "shop"
+        ],
+        "summary": "Is web push available, and with which VAPID key?",
+        "description": "Returns `enabled` and the `publicKey` the browser must pass as `applicationServerKey` when subscribing. Both are off/null when the deployment has no VAPID keys.",
+        "security": [
+          {
+            "ShopToken": []
+          }
+        ],
+        "operationId": "shopPushInfo",
+        "responses": {
+          "200": {
+            "description": "Push availability.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "publicKey": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "enabled"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "shop"
+        ],
+        "summary": "Register a push subscription for this seller",
+        "description": "Stores the browser subscription (endpoint + p256dh + auth) tied to the signed-in seller. Re-registering the same endpoint updates it. New orders then push to every registered device of that seller.",
+        "security": [
+          {
+            "ShopToken": []
+          }
+        ],
+        "operationId": "shopPushSubscribe",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "endpoint": {
+                    "type": "string",
+                    "maxLength": 2048
+                  },
+                  "keys": {
+                    "type": "object",
+                    "properties": {
+                      "p256dh": {
+                        "type": "string"
+                      },
+                      "auth": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "p256dh",
+                      "auth"
+                    ]
+                  }
+                },
+                "required": [
+                  "endpoint",
+                  "keys"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Registered."
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "shop"
+        ],
+        "summary": "Drop a push subscription",
+        "security": [
+          {
+            "ShopToken": []
+          }
+        ],
+        "operationId": "shopPushUnsubscribe",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "endpoint": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "endpoint"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Removed."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      }
+    },
     "/v1/shop/shops": {
       "get": {
         "tags": [

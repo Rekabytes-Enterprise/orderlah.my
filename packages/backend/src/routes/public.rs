@@ -280,7 +280,7 @@ async fn create_order(
     let order_type = input.order_type;
     let mut tx = state.store.tx().await?;
     let shop = sqlx::query(
-        "SELECT name, is_open, slug, payment_qr, next_order_no FROM shops WHERE id = $1 FOR UPDATE",
+        "SELECT name, is_open, slug, payment_qr, next_order_no, seller_id FROM shops WHERE id = $1 FOR UPDATE",
     )
     .bind(shop_id)
     .fetch_optional(&mut *tx)
@@ -441,6 +441,28 @@ async fn create_order(
         order["shopId"].as_i64().unwrap_or(0),
         order["id"].as_str().unwrap_or(""),
     );
+    // Seller alert, off the request path: push to every device that opted
+    // in for this shop's owner. Silent when push is not configured.
+    if let Some(push) = state.config.push.clone() {
+        let pool = state.store.pool().clone();
+        let seller_id: i64 = shop.get("seller_id");
+        let shop_name: String = shop.get("name");
+        let code = order["code"].as_str().unwrap_or("").to_owned();
+        let order_type = order["type"].as_str().unwrap_or("").to_owned();
+        let payable = i64::from(order["payable"].as_i64().unwrap_or(0) as i32);
+        tokio::spawn(async move {
+            super::push::send_new_order(
+                &pool,
+                &push,
+                seller_id,
+                &shop_name,
+                &code,
+                payable,
+                &order_type,
+            )
+            .await;
+        });
+    }
     tracing::info!(order = %order["code"], "order placed");
     Ok((StatusCode::CREATED, Json(order)))
 }

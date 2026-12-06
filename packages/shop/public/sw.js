@@ -1,10 +1,45 @@
 // Admin service worker: installable and fast to reopen. Data is never cached.
-const VERSION = "orderlah-shop-v6";
+// v7: push listener for new-order alerts.
+const VERSION = "orderlah-shop-v7";
 
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== VERSION).map((k) => caches.delete(k)))).then(() => self.clients.claim()),
+  );
+});
+
+// New-order alert from the backend: { title, body, url }. The tag replaces
+// an unread alert for the same order instead of stacking.
+self.addEventListener("push", (event) => {
+  if (!event.data) return;
+  let data = {};
+  try {
+    data = event.data.json();
+  } catch {
+    data = { title: "New order", body: "", url: "/orders" };
+  }
+  event.waitUntil(
+    self.registration.showNotification(data.title || "New order", {
+      body: data.body || "",
+      tag: data.tag || "orderlah-order",
+      icon: "/icons/icon-192.png",
+      badge: "/icons/icon-192.png",
+      data: data.url || "/orders",
+    }),
+  );
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const url = event.notification.data || "/orders";
+  event.waitUntil(
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => {
+      for (const client of list) {
+        if ("focus" in client) return client.navigate(url).then(() => client.focus());
+      }
+      return self.clients.openWindow(url);
+    }),
   );
 });
 
