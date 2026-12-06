@@ -1,6 +1,6 @@
 import { cookies } from "next/headers";
 import Link from "next/link";
-import { Receipt } from "lucide-react";
+import { Camera, Image as ImageIcon, Receipt } from "lucide-react";
 import { customerToken } from "../../lib/auth.server";
 import { getMyOrders, getOrders } from "../../lib/server";
 import { rm, timeAgo } from "../../lib/format";
@@ -51,7 +51,12 @@ function OrderGroup({ title, orders }: { title: string; orders: Order[] }) {
       <div className="mt-3 space-y-3">
         {orders.map((o) => (
           <Link key={o.id} href={`/orders/${o.id}`} className="flex gap-4 rounded-3xl bg-white p-4 shadow-card transition hover:shadow-float">
-            <Img src={o.shopLogo} alt="" className="h-14 w-14 shrink-0 rounded-2xl" iconSize={20} />
+            <div className="relative shrink-0">
+              <Img src={o.shopLogo} alt="" className="h-14 w-14 rounded-2xl" iconSize={20} />
+              {o.deliveryPhotos.length > 0 && (
+                <span className="absolute -bottom-1 -right-1 grid h-6 w-6 place-items-center rounded-full bg-emerald-500 text-white ring-2 ring-white"><Camera size={12} /></span>
+              )}
+            </div>
             <div className="min-w-0 flex-1">
               <div className="flex items-center justify-between gap-2">
                 <p className="truncate font-extrabold">{o.shopName}</p>
@@ -59,6 +64,11 @@ function OrderGroup({ title, orders }: { title: string; orders: Order[] }) {
               </div>
               <p className="mt-0.5 truncate text-sm text-mute">{o.items.map((i) => `${i.qty}x ${i.name}`).join(", ")}</p>
               <p className="mt-1 text-sm"><span className="font-bold">{rm(o.total)}</span> <span className="text-mute">· {timeAgo(o.createdAt)} · {o.code}</span></p>
+              {o.deliveryPhotos.length > 0 && (
+                <p className="mt-1 inline-flex items-center gap-1 text-[11px] font-bold text-emerald-600">
+                  <ImageIcon size={12} /> {o.deliveryPhotos.length} delivery {o.deliveryPhotos.length === 1 ? "photo" : "photos"} inside
+                </p>
+              )}
             </div>
           </Link>
         ))}
