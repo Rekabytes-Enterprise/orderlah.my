@@ -105,6 +105,42 @@ pub fn verify_customer(token: &str, secret: &str, now: i64) -> Option<i64> {
     verify_claims(token, secret, now, "customer", "orderlah-web")
 }
 
+/// Super-admin tokens: fixed sid 0, own subject and audience, so neither a
+/// seller nor a customer session can ever authorize the admin API.
+pub fn issue_admin(secret: &str, now: i64) -> String {
+    let header = URL_SAFE_NO_PAD.encode(
+        serde_json::to_vec(&Header {
+            alg: "HS256".into(),
+            typ: "JWT".into(),
+        })
+        .expect("serializable"),
+    );
+    let claims = URL_SAFE_NO_PAD.encode(
+        serde_json::to_vec(&Claims {
+            sub: "admin".into(),
+            iss: "orderlah".into(),
+            aud: "orderlah-admin".into(),
+            jti: uuid::Uuid::new_v4().to_string(),
+            sid: 0,
+            iat: now,
+            exp: now + SESSION_SECONDS,
+        })
+        .expect("serializable"),
+    );
+    let data = format!("{header}.{claims}");
+    let mut mac = Signature::new_from_slice(secret.as_bytes()).expect("any key size");
+    mac.update(data.as_bytes());
+    format!(
+        "{data}.{}",
+        URL_SAFE_NO_PAD.encode(mac.finalize().into_bytes())
+    )
+}
+
+/// True when the token is a valid admin session.
+pub fn verify_admin(token: &str, secret: &str, now: i64) -> bool {
+    verify_claims(token, secret, now, "admin", "orderlah-admin").is_some()
+}
+
 fn verify_claims(token: &str, secret: &str, now: i64, sub: &str, aud: &str) -> Option<i64> {
     if token.len() > 2048 || secret.is_empty() {
         return None;

@@ -22,6 +22,8 @@ pub struct AppState {
     pub store: store::Store,
     /// (minute, attempts) for the customer receipt upload throttle.
     pub receipt_gate: Arc<Mutex<(i64, u32)>>,
+    /// (minute, attempts) for the admin key sign-in throttle.
+    pub admin_gate: Arc<Mutex<(i64, u32)>>,
     /// Order changes fan out here as (shop_id, order_id) for SSE subscribers.
     pub order_events: tokio::sync::broadcast::Sender<(i64, String)>,
 }
@@ -33,6 +35,7 @@ impl AppState {
             config: Arc::new(config),
             store,
             receipt_gate: Arc::new(Mutex::new((0, 0))),
+            admin_gate: Arc::new(Mutex::new((0, 0))),
             order_events,
         }
     }
@@ -101,6 +104,7 @@ pub fn router(state: AppState) -> Router {
         .nest("/v1/auth", routes::webauth::router())
         .nest("/v1/loyalty", routes::loyalty::router())
         .nest("/v1/shop", routes::shop::router(state.clone()))
+        .nest("/v1/admin", routes::admin::router(state.clone()))
         .nest_service("/uploads", uploads.with_state(()))
         .fallback(|| async { error::ApiError::not_found("Not found") })
         .layer(TraceLayer::new_for_http())

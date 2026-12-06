@@ -7,6 +7,13 @@ pub struct Shop {
     pub token_secret: String,
 }
 
+/// Super-admin console: one shared secret key, signed in over HTTPS and
+/// turned into the same JWT shape as the other sessions.
+pub struct Admin {
+    pub password: String,
+    pub token_secret: String,
+}
+
 /// Reka Bytes OIDC settings (rekabytes-auth), same contract as Rooxcode's
 /// AccountLogin. None turns Reka sign-in off, and then nobody can sign in.
 pub struct Reka {
@@ -26,6 +33,8 @@ pub struct Config {
     pub timezone: String,
     /// None turns the shop API off.
     pub shop: Option<Shop>,
+    /// None turns the admin API off.
+    pub admin: Option<Admin>,
     pub reka: Option<Reka>,
     /// Reka Bytes client for customer sign-in on orderlah.my. None keeps
     /// checkout open to anonymous device orders (development fallback).
@@ -73,6 +82,24 @@ impl Config {
             }
             Some(Shop { token_secret })
         };
+        let admin_password = var("ADMIN_PASSWORD");
+        let admin_secret = var("ADMIN_TOKEN_SECRET");
+        let admin = match (admin_password.is_empty(), admin_secret.is_empty()) {
+            (true, true) => None,
+            (false, false) => {
+                if admin_password.chars().count() < 12 {
+                    return Err("ADMIN_PASSWORD must be at least 12 characters".into());
+                }
+                if production && admin_secret.len() < 32 {
+                    return Err("Production needs an ADMIN_TOKEN_SECRET of 32+ characters".into());
+                }
+                Some(Admin {
+                    password: admin_password,
+                    token_secret: admin_secret,
+                })
+            }
+            _ => return Err("ADMIN_PASSWORD and ADMIN_TOKEN_SECRET must be set together".into()),
+        };
         let reka = reka_from_env(
             var,
             production,
@@ -98,6 +125,7 @@ impl Config {
             upload_dir,
             timezone,
             shop,
+            admin,
             reka,
             reka_web,
             r2,
