@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import { serverApi } from "../../../../lib/shop.server";
-import type { Category, Shop } from "../../../../lib/types";
+import type { Category, Shop, Voucher } from "../../../../lib/types";
 import { ShopEditorForm } from "../../../../components/ShopEditorForm";
 
 export const dynamic = "force-dynamic";
@@ -11,13 +11,22 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
   if (!/^\d+$/.test(id)) notFound();
   let shop: Shop;
   let categories: Category[];
+  let vouchers: Voucher[];
   try {
-    [shop, categories] = await Promise.all([
+    [shop, categories, vouchers] = await Promise.all([
       serverApi<Shop>(`/shops/${id}`),
       serverApi<Category[]>(`/shops/${id}/categories`),
+      serverApi<Voucher[]>("/vouchers"),
     ]);
   } catch {
     notFound();
   }
-  return <ShopEditorForm id={Number(id)} initialShop={shop} initialCategories={categories} />;
+  return (
+    <ShopEditorForm
+      id={Number(id)}
+      initialShop={shop}
+      initialCategories={categories}
+      initialVouchers={vouchers.filter((v) => v.shopId === Number(id))}
+    />
+  );
 }

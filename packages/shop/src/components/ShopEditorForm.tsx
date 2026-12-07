@@ -5,8 +5,9 @@ import { useRouter } from "next/navigation";
 import { ArrowDown, ArrowUp, Check, ChevronLeft, ExternalLink, Pencil, Plus, Trash2, X } from "lucide-react";
 import { shopApi } from "../lib/api";
 import { shopBody, type ShopDraft } from "../lib/shop";
-import type { Category, Shop } from "../lib/types";
+import type { Category, Shop, Voucher } from "../lib/types";
 import { ImageField } from "./ImageField";
+import { VouchersPanel } from "./VouchersBoard";
 import { Confirm, ErrorNote, Toggle } from "./ui";
 import { useShopUrl } from "./Shell";
 
@@ -19,7 +20,7 @@ const draftFrom = (s: Shop): ShopDraft => ({
 });
 
 /** Shop and its menu sections arrive server-rendered; all edits stay here. */
-export function ShopEditorForm({ id, isNew = false, initialShop, initialCategories }: { id?: number; isNew?: boolean; initialShop: Shop | null; initialCategories: Category[] }) {
+export function ShopEditorForm({ id, isNew = false, initialShop, initialCategories, initialVouchers = [] }: { id?: number; isNew?: boolean; initialShop: Shop | null; initialCategories: Category[]; initialVouchers?: Voucher[] }) {
   const router = useRouter();
   const shopUrl = useShopUrl();
   const [shop, setShop] = useState<ShopDraft | null>(isNew ? EMPTY : draftFrom(initialShop!));
@@ -155,6 +156,8 @@ export function ShopEditorForm({ id, isNew = false, initialShop, initialCategori
       </form>
 
       {!isNew && <Categories shopId={id!} initialList={initialCategories} />}
+
+      {!isNew && <VouchersPanel shopId={id!} initialList={initialVouchers} />}
 
       {!isNew && (
         <section className="card mt-6 flex flex-wrap items-center justify-between gap-4 border-rose-200 p-6">

@@ -3,11 +3,11 @@ import { useState } from "react";
 import { Pencil, Plus, TicketPercent, Trash2 } from "lucide-react";
 import { shopApi } from "../lib/api";
 import { rm } from "../lib/format";
-import type { Shop, Voucher, VoucherDraft } from "../lib/types";
-import { Confirm, Empty, ErrorNote, PageTitle } from "./ui";
+import type { Voucher, VoucherDraft } from "../lib/types";
+import { Confirm, Empty, ErrorNote } from "./ui";
 
-const blank = (shopId: number): VoucherDraft => ({
-  shopId,
+const blank = (): VoucherDraft => ({
+  shopId: 0,
   code: "",
   kind: "fixed",
   value: "",
@@ -24,7 +24,8 @@ const discountLabel = (v: Voucher) =>
 
 const toEpochEnd = (date: string) => (date ? Math.floor(new Date(`${date}T23:59:59`).getTime() / 1000) : null);
 
-export function VouchersBoard({ initialShops, initialList }: { initialShops: Shop[]; initialList: Voucher[] }) {
+/** Voucher management, embedded in the shop editor — codes belong to one shop. */
+export function VouchersPanel({ shopId, initialList }: { shopId: number; initialList: Voucher[] }) {
   const [list, setList] = useState(initialList);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState("");
@@ -40,7 +41,7 @@ export function VouchersBoard({ initialShops, initialList }: { initialShops: Sho
     const value = draft.kind === "percent" ? Number(draft.value) : Math.round(Number(draft.value || 0) * 100);
     if (!Number.isFinite(value) || value <= 0) return setError(draft.kind === "percent" ? "Enter a percent like 15" : "Enter an amount like 5.00");
     const payload = {
-      shopId: draft.shopId,
+      shopId,
       code: draft.code.trim().toUpperCase(),
       kind: draft.kind,
       value,
@@ -111,20 +112,22 @@ export function VouchersBoard({ initialShops, initialList }: { initialShops: Sho
   }
 
   return (
-    <>
-      <PageTitle
-        title="Vouchers"
-        subtitle="Discount codes customers enter at checkout."
-        action={
-          <button onClick={() => { setEditingId(null); setDraft(blank(initialShops[0]?.id ?? 0)); }} className="btn-primary">
-            <Plus size={16} /> New voucher
-          </button>
-        }
-      />
+    <section className="card mt-6 p-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="flex items-center gap-2 font-extrabold"><TicketPercent size={18} className="text-brand-600" /> Vouchers</h2>
+          <p className="mt-0.5 text-sm text-mute">Discount codes customers enter at checkout.</p>
+        </div>
+        <button type="button" onClick={() => { setEditingId(null); setDraft(blank()); setError(""); }} className="btn-primary">
+          <Plus size={16} /> New voucher
+        </button>
+      </div>
       <ErrorNote message={error} />
-      {list.length === 0 && !draft && <Empty title="No vouchers yet" body="Create a code like LEBARAN5 and share it with your regulars." />}
-      {list.length > 0 && (
-        <div className="card overflow-x-auto">
+
+      {list.length === 0 && !draft ? (
+        <p className="mt-4 text-sm text-mute">No vouchers yet. Create a code like LEBARAN5 and share it with your regulars.</p>
+      ) : (
+        <div className="mt-4 overflow-x-auto">
           <table className="table">
             <thead>
               <tr><th>Code</th><th>Discount</th><th>Min order</th><th>Used</th><th>Until</th><th>State</th><th /></tr>
@@ -138,13 +141,14 @@ export function VouchersBoard({ initialShops, initialList }: { initialShops: Sho
                     <td className="font-mono font-extrabold">{v.code}</td>
                     <td>
                       <p className="font-semibold">{discountLabel(v)}</p>
-                      <p className="text-xs text-mute">{v.shopName}{v.perCustomerOnce ? " · once per customer" : ""}</p>
+                      <p className="text-xs text-mute">{v.perCustomerOnce ? "once per customer" : "unlimited per customer"}</p>
                     </td>
                     <td className="text-mute">{v.minSpend ? rm(v.minSpend) : "—"}</td>
                     <td className="font-bold">{v.used}{v.maxUses !== null && <span className="font-normal text-mute"> / {v.maxUses}</span>}</td>
                     <td className="text-mute">{v.validTo ? new Date(v.validTo * 1000).toLocaleDateString("en-MY", { day: "numeric", month: "short" }) : "—"}</td>
                     <td>
                       <button
+                        type="button"
                         onClick={() => toggleActive(v)}
                         disabled={busy === String(v.id)}
                         className={`rounded-full px-2.5 py-1 text-[11px] font-bold transition ${v.isActive ? "bg-emerald-50 text-emerald-700 hover:bg-emerald-100" : "bg-stone-100 text-stone-500 hover:bg-stone-200"}`}
@@ -153,8 +157,8 @@ export function VouchersBoard({ initialShops, initialList }: { initialShops: Sho
                       </button>
                     </td>
                     <td className="text-right">
-                      <button onClick={() => edit(v)} aria-label={`Edit ${v.code}`} className="grid h-8 w-8 place-items-center rounded-full hover:bg-stone-100"><Pencil size={14} /></button>
-                      <button onClick={() => setDeleting(v)} aria-label={`Delete ${v.code}`} className="grid h-8 w-8 place-items-center rounded-full text-rose-600 hover:bg-rose-50"><Trash2 size={14} /></button>
+                      <button type="button" onClick={() => edit(v)} aria-label={`Edit ${v.code}`} className="grid h-8 w-8 place-items-center rounded-full hover:bg-stone-100"><Pencil size={14} /></button>
+                      <button type="button" onClick={() => setDeleting(v)} aria-label={`Delete ${v.code}`} className="grid h-8 w-8 place-items-center rounded-full text-rose-600 hover:bg-rose-50"><Trash2 size={14} /></button>
                     </td>
                   </tr>
                 );
@@ -172,12 +176,7 @@ export function VouchersBoard({ initialShops, initialList }: { initialShops: Sho
               <h2 className="text-xl font-extrabold">{editingId === null ? "New voucher" : `Edit ${draft.code}`}</h2>
             </div>
 
-            <label className="label mt-6 block" htmlFor="v-shop">Shop</label>
-            <select id="v-shop" className="input" value={draft.shopId} onChange={(e) => set("shopId", Number(e.target.value))}>
-              {initialShops.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-            </select>
-
-            <label className="label mt-4 block" htmlFor="v-code">Code</label>
+            <label className="label mt-6 block" htmlFor="v-code">Code</label>
             <input id="v-code" className="input font-mono font-bold uppercase" value={draft.code} onChange={(e) => set("code", e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 20))} placeholder="LEBARAN5" maxLength={20} />
 
             <div className="mt-4 flex gap-2">
@@ -256,6 +255,6 @@ export function VouchersBoard({ initialShops, initialList }: { initialShops: Sho
           }}
         />
       )}
-    </>
+    </section>
   );
 }
