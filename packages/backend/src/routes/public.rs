@@ -33,6 +33,7 @@ pub fn router() -> Router<AppState> {
             "/receipts",
             post(create_receipt).layer(DefaultBodyLimit::max(MAX_RECEIPT_BYTES + 64 * 1024)),
         )
+        .nest("/vouchers", super::voucher::router())
 }
 
 #[derive(Deserialize)]
@@ -159,6 +160,8 @@ struct OrderInput {
     payment_proof: Option<String>,
     #[serde(default)]
     points_to_use: i64,
+    #[serde(default)]
+    voucher: Option<String>,
     #[serde(default)]
     note: String,
     items: Vec<OrderItemInput>,
@@ -333,8 +336,24 @@ async fn create_order(
         i32::try_from(subtotal).map_err(|_| ApiError::invalid("Order total is too large"))?;
     let total = subtotal;
 
+    // Voucher first; cashback then applies to the remainder. Checked inside
+    // the transaction with the voucher row locked, so uses cannot race past
+    // the limit.
+    let voucher = match input
+        .voucher
+        .as_deref()
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+    {
+        None => None,
+        Some(code) => {
+            Some(super::voucher::check(&mut tx, shop_id, code, subtotal, customer_id, true).await?)
+        }
+    };
+    let voucher_discount = voucher.as_ref().map(|v| v.discount).unwrap_or(0);
+
     // Loyalty redemption: any amount from the minimum up, capped by the
-    // order total, and only with a customer session.
+    // remaining total after the voucher, and only with a customer session.
     let points_to_use = input.points_to_use;
     if points_to_use < 0 || (points_to_use > 0 && points_to_use < super::loyalty::MIN_REDEEM_POINTS)
     {
@@ -346,9 +365,9 @@ async fn create_order(
     if points_to_use > 0 && customer_id.is_none() {
         return Err(ApiError::unauthorized_customer());
     }
-    if points_to_use > i64::from(total) {
+    if points_to_use > i64::from(total) - i64::from(voucher_discount) {
         return Err(ApiError::invalid(
-            "You cannot redeem more points than the order total",
+            "You cannot redeem more points than the remaining total",
         ));
     }
     let points_discount = points_to_use as i32; // 1 point = 1 sen
@@ -385,8 +404,8 @@ async fn create_order(
         .await?;
 
     sqlx::query(
-        "INSERT INTO orders (id, code, shop_id, customer_name, customer_phone, order_type, table_no, delivery_address, note, subtotal, total, payment_proof, payment_submitted_at, customer_id, points_used, points_discount)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)",
+        "INSERT INTO orders (id, code, shop_id, customer_name, customer_phone, order_type, table_no, delivery_address, note, subtotal, total, payment_proof, payment_submitted_at, customer_id, points_used, points_discount, voucher_code, voucher_discount)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)",
     )
     .bind(&id)
     .bind(&code)
@@ -404,8 +423,25 @@ async fn create_order(
     .bind(customer_id)
     .bind(points_to_use)
     .bind(points_discount)
+    .bind(voucher.as_ref().map(|v| v.code.clone()))
+    .bind(voucher_discount)
     .execute(&mut *tx)
     .await?;
+    if let Some(v) = &voucher {
+        sqlx::query("UPDATE vouchers SET used = used + 1 WHERE id = $1")
+            .bind(v.id)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query(
+            "INSERT INTO voucher_redemptions (voucher_id, order_id, customer_id, discount) VALUES ($1, $2, $3, $4)",
+        )
+        .bind(v.id)
+        .bind(&id)
+        .bind(customer_id)
+        .bind(v.discount)
+        .execute(&mut *tx)
+        .await?;
+    }
     if points_to_use > 0 {
         super::loyalty::adjust(
             &mut tx,

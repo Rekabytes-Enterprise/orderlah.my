@@ -6,7 +6,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 // "session" is only DELETE (sign-out); sellers sign in through /auth/start.
-const RESOURCES = new Set(["session", "overview", "uploads", "photos", "push", "revenue", "shops", "categories", "products", "orders"]);
+const RESOURCES = new Set(["session", "overview", "uploads", "photos", "push", "revenue", "vouchers", "shops", "categories", "products", "orders"]);
 
 function error(status: number, message: string) {
   return NextResponse.json({ error: { message } }, { status, headers: { "Cache-Control": "no-store" } });

@@ -84,6 +84,8 @@ pub fn router(state: AppState) -> Router<AppState> {
             "/push",
             get(push_info).post(push_subscribe).delete(push_unsubscribe),
         )
+        .route("/vouchers", get(list_vouchers).post(create_voucher))
+        .route("/vouchers/{id}", put(update_voucher).delete(delete_voucher))
         .route_layer(middleware::from_fn_with_state(state.clone(), require_shop));
     // Sellers sign in and register only through Reka Bytes (OIDC).
     Router::new()
@@ -1081,7 +1083,7 @@ async fn update_order(
     // Read the current row under the transaction so loyalty transitions are
     // applied exactly once, with ownership enforced.
     let before = sqlx::query(&format!(
-        "SELECT o.status, o.customer_id, o.total, o.points_used, o.points_discount, o.points_earned, o.points_refunded
+        "SELECT o.status, o.customer_id, o.total, o.points_used, o.points_discount, o.voucher_discount, o.points_earned, o.points_refunded
          FROM orders o WHERE o.id = $1 AND {}",
         scope("o.shop_id", 2)
     ))
@@ -1120,7 +1122,8 @@ async fn update_order(
     {
         let payable: i32 = before.get("total");
         let discount: i32 = before.get("points_discount");
-        let earned = super::loyalty::earned_for(i64::from(payable - discount));
+        let voucher: i32 = before.get("voucher_discount");
+        let earned = super::loyalty::earned_for(i64::from(payable - discount - voucher));
         if earned > 0 {
             sqlx::query("UPDATE orders SET points_earned = $2 WHERE id = $1")
                 .bind(&id)
@@ -1150,6 +1153,20 @@ async fn update_order(
                 .execute(&mut *tx)
                 .await?;
             super::loyalty::adjust(&mut tx, cid, points_used, "reversed", Some(&id)).await?;
+        }
+        // Voucher redemption refund: frees the use and lets the customer
+        // redeem the code again.
+        let freed: Vec<i64> = sqlx::query_scalar(
+            "UPDATE voucher_redemptions SET refunded = true WHERE order_id = $1 AND NOT refunded RETURNING voucher_id",
+        )
+        .bind(&id)
+        .fetch_all(&mut *tx)
+        .await?;
+        for vid in freed {
+            sqlx::query("UPDATE vouchers SET used = GREATEST(used - 1, 0) WHERE id = $1")
+                .bind(vid)
+                .execute(&mut *tx)
+                .await?;
         }
     }
     let rows = sqlx::query(&format!("{ORDER_SELECT} WHERE o.id = $1"))
@@ -1317,6 +1334,257 @@ async fn push_unsubscribe(
         .bind(user.0)
         .execute(state.store.pool())
         .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+// ---------------------------------------------------------------- vouchers
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct VoucherInput {
+    shop_id: i64,
+    code: String,
+    kind: String,
+    value: i32,
+    #[serde(default)]
+    cap: Option<i32>,
+    #[serde(default)]
+    min_spend: Option<i32>,
+    #[serde(default)]
+    max_uses: Option<i32>,
+    #[serde(default = "default_true")]
+    per_customer_once: bool,
+    #[serde(default)]
+    valid_from: Option<i64>,
+    #[serde(default)]
+    valid_to: Option<i64>,
+    #[serde(default = "default_true")]
+    is_active: bool,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+fn voucher_json(row: &sqlx::postgres::PgRow) -> Value {
+    json!({
+        "id": row.get::<i64, _>("id"),
+        "shopId": row.get::<i64, _>("shop_id"),
+        "shopName": row.get::<String, _>("shop_name"),
+        "code": row.get::<String, _>("code"),
+        "kind": row.get::<String, _>("kind"),
+        "value": row.get::<i32, _>("value"),
+        "cap": row.get::<Option<i32>, _>("cap"),
+        "minSpend": row.get::<i32, _>("min_spend"),
+        "maxUses": row.get::<Option<i32>, _>("max_uses"),
+        "used": row.get::<i32, _>("used"),
+        "perCustomerOnce": row.get::<bool, _>("per_customer_once"),
+        "validFrom": row.get::<Option<i64>, _>("valid_from"),
+        "validTo": row.get::<Option<i64>, _>("valid_to"),
+        "isActive": row.get::<bool, _>("is_active"),
+        "createdAt": row.get::<i64, _>("created_at"),
+    })
+}
+
+/// Shared validation; returns the normalised code.
+fn check_voucher_input(i: &VoucherInput) -> ApiResult<String> {
+    let code = i.code.trim().to_uppercase();
+    if code.len() < 3
+        || code.len() > 20
+        || !code
+            .chars()
+            .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit())
+    {
+        return Err(ApiError::invalid(
+            "A code is 3-20 letters and digits, like LEBARAN5",
+        ));
+    }
+    match i.kind.as_str() {
+        "percent" => {
+            if !(1..=90).contains(&i.value) {
+                return Err(ApiError::invalid("A percent voucher is between 1 and 90"));
+            }
+        }
+        "fixed" => {
+            if !(1..=1_000_000).contains(&i.value) {
+                return Err(ApiError::invalid(
+                    "A fixed voucher is between RM 0.01 and RM 10,000",
+                ));
+            }
+        }
+        _ => return Err(ApiError::invalid("Unknown voucher kind")),
+    }
+    if let Some(c) = i.cap
+        && c <= 0
+    {
+        return Err(ApiError::invalid("A max discount must be positive"));
+    }
+    if let Some(m) = i.min_spend
+        && m < 0
+    {
+        return Err(ApiError::invalid("A minimum order cannot be negative"));
+    }
+    if let Some(m) = i.max_uses
+        && m <= 0
+    {
+        return Err(ApiError::invalid("A total-uses limit must be at least 1"));
+    }
+    if let (Some(from), Some(to)) = (i.valid_from, i.valid_to)
+        && to <= from
+    {
+        return Err(ApiError::invalid(
+            "The end date must come after the start date",
+        ));
+    }
+    Ok(code)
+}
+
+async fn owned_shop(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    shop_id: i64,
+    seller: i64,
+) -> ApiResult<bool> {
+    Ok(sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS(SELECT 1 FROM shops WHERE id = $1 AND ($2 = 0 OR seller_id = $2))",
+    )
+    .bind(shop_id)
+    .bind(seller)
+    .fetch_one(&mut **tx)
+    .await?)
+}
+
+async fn list_vouchers(
+    State(state): State<AppState>,
+    Extension(user): Extension<SellerAuth>,
+) -> ApiResult<Json<Value>> {
+    let rows = sqlx::query(
+        "SELECT v.*, s.name AS shop_name FROM vouchers v JOIN shops s ON s.id = v.shop_id
+         WHERE s.seller_id = $1 OR $1 = 0 ORDER BY v.created_at DESC",
+    )
+    .bind(user.0)
+    .fetch_all(state.store.pool())
+    .await?;
+    Ok(Json(Value::Array(
+        rows.iter().map(voucher_json).collect::<Vec<_>>(),
+    )))
+}
+
+async fn create_voucher(
+    State(state): State<AppState>,
+    Extension(user): Extension<SellerAuth>,
+    Json(input): Json<VoucherInput>,
+) -> ApiResult<(StatusCode, Json<Value>)> {
+    let code = check_voucher_input(&input)?;
+    let mut tx = state.store.tx().await?;
+    if !owned_shop(&mut tx, input.shop_id, user.0).await? {
+        return Err(ApiError::invalid("That shop is not yours"));
+    }
+    let row = sqlx::query(
+        "INSERT INTO vouchers (shop_id, code, kind, value, cap, min_spend, max_uses, per_customer_once, valid_from, valid_to, is_active)
+         VALUES ($1, $2, $3, $4, $5, COALESCE($6, 0), $7, $8, $9, $10, $11)
+         ON CONFLICT (code) DO NOTHING
+         RETURNING id",
+    )
+    .bind(input.shop_id)
+    .bind(&code)
+    .bind(&input.kind)
+    .bind(input.value)
+    .bind(input.cap)
+    .bind(input.min_spend)
+    .bind(input.max_uses)
+    .bind(input.per_customer_once)
+    .bind(input.valid_from)
+    .bind(input.valid_to)
+    .bind(input.is_active)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(|| ApiError::conflict("That code is already taken"))?;
+    let new_id: i64 = row.get("id");
+    let out = fetch_voucher(&mut tx, new_id).await?;
+    tx.commit().await?;
+    Ok((StatusCode::CREATED, Json(out)))
+}
+
+/// Re-read a voucher with its shop name for the response.
+async fn fetch_voucher(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    id: i64,
+) -> ApiResult<Value> {
+    let row = sqlx::query(
+        "SELECT v.*, s.name AS shop_name FROM vouchers v JOIN shops s ON s.id = v.shop_id WHERE v.id = $1",
+    )
+    .bind(id)
+    .fetch_one(&mut **tx)
+    .await?;
+    Ok(voucher_json(&row))
+}
+
+async fn update_voucher(
+    State(state): State<AppState>,
+    Extension(user): Extension<SellerAuth>,
+    Path(id): Path<i64>,
+    Json(input): Json<VoucherInput>,
+) -> ApiResult<Json<Value>> {
+    let code = check_voucher_input(&input)?;
+    let mut tx = state.store.tx().await?;
+    if !owned_shop(&mut tx, input.shop_id, user.0).await? {
+        return Err(ApiError::invalid("That shop is not yours"));
+    }
+    let clash: bool =
+        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM vouchers WHERE code = $1 AND id <> $2)")
+            .bind(&code)
+            .bind(id)
+            .fetch_one(&mut *tx)
+            .await?;
+    if clash {
+        return Err(ApiError::conflict("That code is already taken"));
+    }
+    let updated: Option<i64> = sqlx::query_scalar(
+        "UPDATE vouchers SET shop_id = $2, code = $3, kind = $4, value = $5, cap = $6, min_spend = COALESCE($7, 0),
+           max_uses = $8, per_customer_once = $9, valid_from = $10, valid_to = $11, is_active = $12
+         WHERE id = $1
+         RETURNING id",
+    )
+    .bind(id)
+    .bind(input.shop_id)
+    .bind(&code)
+    .bind(&input.kind)
+    .bind(input.value)
+    .bind(input.cap)
+    .bind(input.min_spend)
+    .bind(input.max_uses)
+    .bind(input.per_customer_once)
+    .bind(input.valid_from)
+    .bind(input.valid_to)
+    .bind(input.is_active)
+    .fetch_optional(&mut *tx)
+    .await?;
+    match updated {
+        Some(vid) => {
+            let out = fetch_voucher(&mut tx, vid).await?;
+            tx.commit().await?;
+            Ok(Json(out))
+        }
+        None => Err(ApiError::not_found("Voucher not found")),
+    }
+}
+
+async fn delete_voucher(
+    State(state): State<AppState>,
+    Extension(user): Extension<SellerAuth>,
+    Path(id): Path<i64>,
+) -> ApiResult<StatusCode> {
+    let n = sqlx::query(
+        "DELETE FROM vouchers WHERE id = $1 AND shop_id IN (SELECT id FROM shops WHERE seller_id = $2 OR $2 = 0)",
+    )
+    .bind(id)
+    .bind(user.0)
+    .execute(state.store.pool())
+    .await?
+    .rows_affected();
+    if n == 0 {
+        return Err(ApiError::not_found("Voucher not found"));
+    }
     Ok(StatusCode::NO_CONTENT)
 }
 

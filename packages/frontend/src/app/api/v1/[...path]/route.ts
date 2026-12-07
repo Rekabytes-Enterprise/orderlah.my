@@ -16,6 +16,7 @@ const ALLOWED: Record<string, string[]> = {
   cart: ["GET", "PUT", "DELETE"],
   loyalty: ["GET"],
   receipts: ["POST"],
+  vouchers: ["POST"],
 };
 
 // orders/{id} is 2 segments; orders/{id}/events is 3 and only for GET (SSE).

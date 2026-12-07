@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { BellRing, Camera, Check, ChefHat, Clock, Gift, ImagePlus, Loader2, MessageSquareText, Paperclip, Phone, Store, Truck, Utensils, X } from "lucide-react";
+import { BellRing, Camera, Check, ChefHat, Clock, Gift, ImagePlus, Loader2, MessageSquareText, Paperclip, Phone, Store, TicketPercent, Truck, Utensils, X } from "lucide-react";
 import { shopApi, uploadPhoto } from "../lib/api";
 import { clock, rm, timeAgo } from "../lib/format";
 import type { Order, OrderStatus, Shop } from "../lib/types";
@@ -274,6 +274,11 @@ export function OrdersBoard({ initialShops, initialOrders }: { initialShops: Sho
                     </button>
                     </span>
                   </div>
+                  {o.voucherCode && (
+                    <p className="mt-2 flex items-center gap-1.5 rounded-xl bg-violet-50 px-3 py-2 text-xs font-bold text-violet-700">
+                      <TicketPercent size={13} /> Voucher {o.voucherCode} −{rm(o.voucherDiscount)} · confirm {rm(o.payable)}
+                    </p>
+                  )}
                   {o.pointsDiscount > 0 && (
                     <p className="mt-2 flex items-center gap-1.5 rounded-xl bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-700">
                       <Gift size={13} /> Cashback used −{rm(o.pointsDiscount)} ({o.pointsUsed.toLocaleString("en-MY")} pts) · confirm {rm(o.payable)}, not {rm(o.total)}

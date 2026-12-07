@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { createContext, useContext, useEffect, useState } from "react";
-import { ExternalLink, LayoutDashboard, LogOut, Package, Receipt, Store, User } from "lucide-react";
+import { ExternalLink, LayoutDashboard, LogOut, Package, Receipt, Store, TicketPercent, User } from "lucide-react";
 import { shopApi } from "../lib/api";
 import type { Order } from "../lib/types";
 import { Logo } from "./Logo";
@@ -13,6 +13,7 @@ const NAV = [
   { href: "/orders", label: "Orders", icon: Receipt },
   { href: "/products", label: "Products", icon: Package },
   { href: "/shops", label: "Shops", icon: Store },
+  { href: "/vouchers", label: "Vouchers", icon: TicketPercent },
   { href: "/profile", label: "Profile", icon: User },
 ];
 
@@ -84,7 +85,7 @@ export function Shell({ children, shopUrl, initialPending }: { children: React.R
 
       <main className="mx-auto max-w-6xl px-4 pt-6 pb-28 lg:px-10 lg:pt-10 lg:pb-12">{children}</main>
 
-      <nav className="fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-30 grid grid-cols-5 rounded-2xl border border-line bg-white px-2 shadow-xl lg:hidden">
+      <nav className="fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-30 grid grid-cols-6 rounded-2xl border border-line bg-white px-1 shadow-xl lg:hidden">
         {NAV.map(({ href, label, icon: Icon }) => (
           <Link key={href} href={href} className={`relative flex flex-col items-center gap-1 py-2.5 text-[11px] font-semibold ${isActive(pathname, href) ? "text-brand-600" : "text-stone-400"}`}>
             <Icon size={21} />

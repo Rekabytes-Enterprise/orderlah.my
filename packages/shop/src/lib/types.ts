@@ -55,6 +55,8 @@ export type Order = {
   deliveryAddress: string | null;
   paymentProof: string | null;
   deliveryPhotos: string[];
+  voucherCode: string | null;
+  voucherDiscount: number;
   paymentSubmittedAt: number | null;
   pointsUsed: number;
   pointsDiscount: number;
@@ -81,4 +83,35 @@ export type Overview = {
   week: { day: string; revenue: number; orders: number }[];
   topProducts: { name: string; qty: number; revenue: number }[];
   recentOrders: Order[];
+};
+
+export type Voucher = {
+  id: number;
+  shopId: number;
+  shopName: string;
+  code: string;
+  kind: "percent" | "fixed";
+  value: number;
+  cap: number | null;
+  minSpend: number;
+  maxUses: number | null;
+  used: number;
+  perCustomerOnce: boolean;
+  validFrom: number | null;
+  validTo: number | null;
+  isActive: boolean;
+  createdAt: number;
+};
+
+export type VoucherDraft = {
+  shopId: number;
+  code: string;
+  kind: "percent" | "fixed";
+  value: string;
+  cap: string;
+  minSpend: string;
+  maxUses: string;
+  perCustomerOnce: boolean;
+  validTo: string;
+  isActive: boolean;
 };

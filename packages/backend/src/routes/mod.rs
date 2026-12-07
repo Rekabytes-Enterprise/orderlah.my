@@ -6,4 +6,5 @@ pub mod public;
 pub mod push;
 pub mod reka;
 pub mod shop;
+pub mod voucher;
 pub mod webauth;

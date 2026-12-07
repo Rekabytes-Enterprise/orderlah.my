@@ -55,6 +55,8 @@ export type Order = {
   deliveryAddress: string | null;
   paymentProof: string | null;
   deliveryPhotos: string[];
+  voucherCode: string | null;
+  voucherDiscount: number;
   paymentSubmittedAt: number | null;
   pointsUsed: number;
   pointsDiscount: number;

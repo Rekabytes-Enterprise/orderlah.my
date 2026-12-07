@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, ArrowRight, Check, Gift, Loader2, Paperclip, QrCode, ShoppingBag, Truck, User, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, Gift, Loader2, Paperclip, QrCode, ShoppingBag, TicketPercent, Truck, User, X } from "lucide-react";
 import { loadProfile, saveProfile, useCart } from "../lib/cart";
 import { api, ApiError, uploadReceipt } from "../lib/api";
 import { rm } from "../lib/format";
@@ -26,6 +26,10 @@ export function CheckoutForm({ signedIn, rekaWeb }: { signedIn: boolean; rekaWeb
   const [proof, setProof] = useState<{ url: string; name: string } | null>(null);
   const [balance, setBalance] = useState<number | null>(null);
   const [usePoints, setUsePoints] = useState(false); // toggle: spend everything
+  const [voucher, setVoucher] = useState<{ code: string; discount: number } | null>(null);
+  const [voucherInput, setVoucherInput] = useState("");
+  const [voucherBusy, setVoucherBusy] = useState(false);
+  const [voucherError, setVoucherError] = useState("");
   const [uploading, setUploading] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
 
@@ -59,12 +63,37 @@ export function CheckoutForm({ signedIn, rekaWeb }: { signedIn: boolean; rekaWeb
   }, [cart?.shopSlug]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const qr = shop?.paymentQr ?? null;
-  // 1 point = 1 sen. The toggle spends the whole balance, capped by the
-  // order total; nothing can be redeemed below the 10-point minimum.
-  const redeemablePoints = balance == null ? 0 : Math.min(balance, subtotal);
+  // A voucher change invalidates the quote: prices moved, so start clean.
+  useEffect(() => {
+    setVoucher(null);
+    setVoucherError("");
+  }, [subtotal, cart?.shopId]);
+  const voucherDiscount = voucher?.discount ?? 0;
+  // 1 point = 1 sen. The toggle spends the whole balance, capped by what is
+  // left after the voucher; nothing below the 10-point minimum can be used.
+  const redeemablePoints = balance == null ? 0 : Math.min(balance, subtotal - voucherDiscount);
   const canRedeem = redeemablePoints >= 10;
   const pointsToUse = usePoints && canRedeem ? redeemablePoints : 0;
-  const payable = subtotal - pointsToUse;
+  const payable = subtotal - voucherDiscount - pointsToUse;
+
+  async function applyVoucher() {
+    const code = voucherInput.trim();
+    if (!code || !cart || voucherBusy) return;
+    setVoucherBusy(true);
+    setVoucherError("");
+    try {
+      const v = await api<{ code: string; discount: number }>("/v1/vouchers/quote", {
+        method: "POST",
+        body: { shopId: cart.shopId, code, subtotal },
+      });
+      setVoucher(v);
+    } catch (e) {
+      setVoucher(null);
+      setVoucherError(e instanceof Error ? e.message : "Could not apply that voucher.");
+    } finally {
+      setVoucherBusy(false);
+    }
+  }
 
   function submitDetails(event: React.FormEvent) {
     event.preventDefault();
@@ -121,6 +150,7 @@ export function CheckoutForm({ signedIn, rekaWeb }: { signedIn: boolean; rekaWeb
           deliveryAddress,
           paymentProof: proof.url,
           pointsToUse,
+          voucher: voucher?.code ?? null,
           note,
           items: cart.lines.map((l) => ({ productId: l.productId, qty: l.qty, note: l.note })),
         },
@@ -242,6 +272,33 @@ export function CheckoutForm({ signedIn, rekaWeb }: { signedIn: boolean; rekaWeb
               </section>
             )}
 
+            <section className="rounded-3xl bg-white p-5 shadow-card">
+              <h2 className="font-extrabold flex items-center gap-2"><TicketPercent size={18} className="text-brand-600" /> Voucher</h2>
+              {voucher ? (
+                <div className="mt-3 flex items-center gap-2.5 rounded-2xl border border-emerald-200 bg-emerald-50/60 px-3 py-2">
+                  <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-emerald-500 text-white"><Check size={14} /></span>
+                  <span className="min-w-0 flex-1 truncate font-mono text-sm font-extrabold">
+                    {voucher.code} <span className="ml-1 font-sans font-bold text-emerald-700">−{rm(voucher.discount)}</span>
+                  </span>
+                  <button type="button" aria-label="Remove voucher" onClick={() => { setVoucher(null); setVoucherInput(""); }} className="grid h-7 w-7 shrink-0 place-items-center rounded-full text-mute transition hover:bg-rose-50 hover:text-rose-600"><X size={14} /></button>
+                </div>
+              ) : (
+                <div className="mt-3 flex gap-2">
+                  <input
+                    value={voucherInput}
+                    onChange={(e) => setVoucherInput(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 20))}
+                    placeholder="Enter code"
+                    className="input font-mono text-sm font-bold uppercase"
+                    onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); applyVoucher(); } }}
+                  />
+                  <button type="button" onClick={applyVoucher} disabled={!voucherInput.trim() || voucherBusy} className="btn-dark shrink-0">
+                    {voucherBusy ? <Loader2 size={15} className="animate-spin" /> : "Apply"}
+                  </button>
+                </div>
+              )}
+              {voucherError && <p className="mt-2 text-xs font-semibold text-rose-600">{voucherError}</p>}
+            </section>
+
             {qr ? (
               <section className="rounded-3xl bg-white p-5 shadow-card">
                 <h2 className="font-extrabold flex items-center gap-2"><QrCode size={18} className="text-brand-600" /> Scan to pay {cart.shopName}</h2>
@@ -306,6 +363,12 @@ export function CheckoutForm({ signedIn, rekaWeb }: { signedIn: boolean; rekaWeb
                 <span>Total ({count} {count === 1 ? "item" : "items"})</span>
                 <span>{rm(subtotal)}</span>
               </div>
+              {voucher && (
+                <div className="mt-1.5 flex justify-between text-sm">
+                  <span className="font-semibold text-violet-700">Voucher {voucher.code}</span>
+                  <span className="font-bold text-violet-700">−{rm(voucher.discount)}</span>
+                </div>
+              )}
               {pointsToUse > 0 && (
                 <>
                   <div className="mt-1.5 flex justify-between text-sm">
@@ -325,6 +388,9 @@ export function CheckoutForm({ signedIn, rekaWeb }: { signedIn: boolean; rekaWeb
             <div className="pb-safe fixed inset-x-0 bottom-0 z-30 border-t border-line bg-white/95 backdrop-blur-xl">
               <div className="mx-auto flex max-w-2xl items-center gap-3 px-4 py-3 sm:gap-4 sm:py-4">
                 <div className="min-w-0 flex-1">
+                  {voucher && (
+                    <p className="truncate text-xs font-semibold text-violet-700">−{rm(voucher.discount)} voucher {voucher.code}</p>
+                  )}
                   {pointsToUse > 0 && (
                     <p className="truncate text-xs font-semibold text-emerald-600">−{rm(pointsToUse)} cashback applied</p>
                   )}

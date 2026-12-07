@@ -1306,6 +1306,240 @@
         }
       }
     },
+    "/v1/vouchers/quote": {
+      "post": {
+        "tags": [
+          "loyalty"
+        ],
+        "summary": "Dry-run a voucher code at checkout",
+        "description": "Checks the code against the shop's vouchers (active, dates, min spend, uses left, once-per-customer) and returns the discount in sen. Nothing is recorded; the real check runs again inside the order transaction.",
+        "operationId": "voucherQuote",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "shopId": {
+                    "type": "integer",
+                    "format": "int64"
+                  },
+                  "code": {
+                    "type": "string",
+                    "maxLength": 20
+                  },
+                  "subtotal": {
+                    "type": "integer",
+                    "format": "int64",
+                    "description": "Sen."
+                  }
+                },
+                "required": [
+                  "shopId",
+                  "code",
+                  "subtotal"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Valid voucher.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "discount": {
+                      "type": "integer",
+                      "description": "Sen off."
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "discount"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          }
+        }
+      }
+    },
+    "/v1/shop/vouchers": {
+      "get": {
+        "tags": [
+          "shop"
+        ],
+        "summary": "List the seller's vouchers",
+        "security": [
+          {
+            "ShopToken": []
+          }
+        ],
+        "operationId": "shopListVouchers",
+        "responses": {
+          "200": {
+            "description": "Vouchers newest first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Voucher"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "shop"
+        ],
+        "summary": "Create a voucher",
+        "security": [
+          {
+            "ShopToken": []
+          }
+        ],
+        "operationId": "shopCreateVoucher",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VoucherInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Voucher"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "409": {
+            "description": "Code already taken."
+          }
+        }
+      }
+    },
+    "/v1/shop/vouchers/{id}": {
+      "put": {
+        "tags": [
+          "shop"
+        ],
+        "summary": "Update a voucher",
+        "description": "Replaces every field; the used counter is untouched.",
+        "security": [
+          {
+            "ShopToken": []
+          }
+        ],
+        "operationId": "shopUpdateVoucher",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VoucherInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Voucher"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "shop"
+        ],
+        "summary": "Delete a voucher",
+        "security": [
+          {
+            "ShopToken": []
+          }
+        ],
+        "operationId": "shopDeleteVoucher",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Gone."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
     "/v1/shop/shops": {
       "get": {
         "tags": [
@@ -2661,6 +2895,17 @@
             "maxItems": 2,
             "description": "Up to 2 private /uploads/... photos the seller attaches as proof of delivery; empty until then. Shown to the customer once the order is completed."
           },
+          "voucherCode": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Voucher redeemed on this order, if any."
+          },
+          "voucherDiscount": {
+            "type": "integer",
+            "description": "Sen taken off by the voucher. payable = total - pointsDiscount - voucherDiscount."
+          },
           "paymentSubmittedAt": {
             "type": [
               "integer",
@@ -2789,7 +3034,15 @@
           "pointsToUse": {
             "type": "integer",
             "minimum": 0,
-            "description": "Loyalty points to redeem; 1 point = 1 sen, minimum 10, up to the order total and never more than the balance. Discount equals the points."
+            "description": "Loyalty points to redeem; 1 point = 1 sen, minimum 10, up to the remaining total after the voucher and never more than the balance. Discount equals the points."
+          },
+          "voucher": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 20,
+            "description": "Voucher code to redeem. Validated server-side in the order transaction; the use is refunded if the seller later cancels."
           }
         },
         "required": [
@@ -3209,6 +3462,150 @@
         "required": [
           "shopId",
           "items"
+        ]
+      },
+      "Voucher": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "shopId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "shopName": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "percent",
+              "fixed"
+            ]
+          },
+          "value": {
+            "type": "integer",
+            "description": "Percent (1-90) or sen, by kind."
+          },
+          "cap": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Max discount in sen (percent vouchers)."
+          },
+          "minSpend": {
+            "type": "integer",
+            "description": "Minimum order in sen; 0 = none."
+          },
+          "maxUses": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "used": {
+            "type": "integer"
+          },
+          "perCustomerOnce": {
+            "type": "boolean"
+          },
+          "validFrom": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "validTo": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "isActive": {
+            "type": "boolean"
+          },
+          "createdAt": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "VoucherInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "shopId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "code": {
+            "type": "string",
+            "description": "3-20 letters and digits; stored uppercase."
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "percent",
+              "fixed"
+            ]
+          },
+          "value": {
+            "type": "integer"
+          },
+          "cap": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "minSpend": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "maxUses": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "perCustomerOnce": {
+            "type": "boolean",
+            "default": true
+          },
+          "validFrom": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "validTo": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "isActive": {
+            "type": "boolean",
+            "default": true
+          }
+        },
+        "required": [
+          "shopId",
+          "code",
+          "kind",
+          "value"
         ]
       },
       "Loyalty": {

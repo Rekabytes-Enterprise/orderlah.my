@@ -138,6 +138,12 @@ export function OrderTracker({ initial, placed }: { initial: Order; placed: bool
           </ul>
           {order.note && <p className="mt-4 rounded-2xl bg-canvas px-4 py-3 text-sm text-stone-600">“{order.note}”</p>}
           <div className="mt-4 space-y-1.5 border-t border-dashed border-line pt-4 text-sm">
+            {order.voucherCode && (
+              <div className="flex justify-between text-sm">
+                <span className="font-semibold text-violet-700">Voucher {order.voucherCode}</span>
+                <span className="font-bold text-violet-700">−{rm(order.voucherDiscount)}</span>
+              </div>
+            )}
             {order.pointsDiscount > 0 && (
               <>
                 <div className="flex justify-between"><span className="text-emerald-700">Loyalty redeemed</span><span className="font-semibold text-emerald-700">−{rm(order.pointsDiscount)}</span></div>
