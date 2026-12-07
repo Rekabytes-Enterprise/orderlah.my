@@ -56,6 +56,7 @@ pub fn router(state: AppState) -> Router<AppState> {
             post(upload_photo).layer(DefaultBodyLimit::max(MAX_UPLOAD_BYTES + 64 * 1024)),
         )
         .route("/shops", get(list_shops).post(create_shop))
+        .route("/profile", get(seller_profile))
         .route(
             "/shops/{id}",
             get(get_shop).put(update_shop).delete(delete_shop),
@@ -78,6 +79,7 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route("/orders", get(list_orders))
         .route("/orders/events", get(super::events::shop_events))
         .route("/orders/{id}", patch(update_order))
+        .route("/revenue", get(revenue))
         .route(
             "/push",
             get(push_info).post(push_subscribe).delete(push_unsubscribe),
@@ -1163,7 +1165,90 @@ async fn update_order(
     Ok(Json(order))
 }
 
+// ---------------------------------------------------------------- revenue
+
+const MONTHS: [&str; 12] = [
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+];
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RevenueQuery {
+    #[serde(default)]
+    period: String,
+}
+
+/// GET /v1/shop/revenue?period=month|quarter|year — settled revenue for the
+/// current calendar period in the shop timezone, across the seller's shops.
+async fn revenue(
+    State(state): State<AppState>,
+    Extension(user): Extension<SellerAuth>,
+    Query(query): Query<RevenueQuery>,
+) -> ApiResult<Json<Value>> {
+    let unit = match query.period.as_str() {
+        "month" | "quarter" | "year" => query.period.as_str(),
+        _ => "month",
+    };
+    let row = sqlx::query(&format!(
+        "WITH bounds AS (SELECT date_trunc($1, CURRENT_DATE) AS start)
+         SELECT COALESCE(SUM(o.total - o.points_discount), 0)::BIGINT AS revenue,
+                COUNT(*) AS orders,
+                to_char((SELECT start FROM bounds), 'YYYY-MM-DD') AS start
+         FROM orders o
+         WHERE o.status = 'completed'
+           AND (to_timestamp(o.created_at) AT TIME ZONE $2)::date >= (SELECT start FROM bounds)
+           AND {}",
+        scope("o.shop_id", 3)
+    ))
+    .bind(unit)
+    .bind(&state.config.timezone)
+    .bind(user.0)
+    .fetch_one(state.store.pool())
+    .await?;
+    let start = row.get::<String, _>("start");
+    let year: i32 = start[0..4].parse().unwrap_or_default();
+    let month: u32 = start[5..7].parse().unwrap_or(1);
+    let label = match unit {
+        "year" => format!("{year}"),
+        "quarter" => format!("Q{} {year}", (month - 1) / 3 + 1),
+        _ => format!("{} {year}", MONTHS[(month - 1) as usize]),
+    };
+    Ok(Json(json!({
+        "period": unit,
+        "label": label,
+        "revenue": row.get::<i64, _>("revenue"),
+        "orders": row.get::<i64, _>("orders"),
+    })))
+}
+
 // ---------------------------------------------------------------- push
+
+/// GET /v1/shop/profile — who is signed in, for the Profile page.
+async fn seller_profile(
+    State(state): State<AppState>,
+    Extension(user): Extension<SellerAuth>,
+) -> ApiResult<Json<Value>> {
+    let row = sqlx::query("SELECT name, email FROM sellers WHERE id = $1")
+        .bind(user.0)
+        .fetch_optional(state.store.pool())
+        .await?
+        .ok_or_else(|| ApiError::not_found("Seller not found"))?;
+    Ok(Json(json!({
+        "name": row.get::<String, _>("name"),
+        "email": row.get::<String, _>("email"),
+    })))
+}
 
 /// GET /v1/shop/push — is web push available on this deployment, and with
 /// which VAPID key should the browser subscribe?

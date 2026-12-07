@@ -7,10 +7,24 @@ import { rm, timeAgo } from "../lib/format";
 import type { Overview } from "../lib/types";
 import { ErrorNote, PageTitle, StatusPill } from "./ui";
 
+type Revenue = { period: string; label: string; revenue: number; orders: number };
+
 /** Server renders the first paint; SSE refreshes it live, with a 60s poll as backup. */
 export function OverviewBoard({ initial }: { initial: Overview }) {
   const [data, setData] = useState(initial);
   const [error, setError] = useState("");
+  const [period, setPeriod] = useState<"month" | "quarter" | "year">("month");
+  const [revenue, setRevenue] = useState<Revenue | null>(null);
+
+  useEffect(() => {
+    let stop = false;
+    shopApi<Revenue>(`/revenue?period=${period}`)
+      .then((r) => !stop && setRevenue(r))
+      .catch(() => !stop && setRevenue(null));
+    return () => {
+      stop = true;
+    };
+  }, [period]);
 
   useEffect(() => {
     const load = () =>
@@ -52,6 +66,23 @@ export function OverviewBoard({ initial }: { initial: Overview }) {
           <span className="rounded-xl bg-brand-500 px-3 py-1.5 text-sm font-bold">Open orders</span>
         </Link>
       )}
+      <section className="card mb-5 flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6 lg:w-3/5">
+        <div className="min-w-0">
+          <p className="text-xs font-bold uppercase tracking-wide text-mute">Total revenue · {revenue ? revenue.label : "…"}</p>
+          <p className="mt-1 text-4xl font-extrabold tracking-tight text-emerald-600">{revenue ? rm(revenue.revenue) : "—"}</p>
+          <p className="mt-1 text-sm text-mute">{revenue ? `${revenue.orders} completed ${revenue.orders === 1 ? "order" : "orders"}` : "Loading…"} · cancelled excluded</p>
+        </div>
+        <select
+          value={period}
+          onChange={(e) => setPeriod(e.target.value as "month" | "quarter" | "year")}
+          aria-label="Revenue period"
+          className="input w-auto shrink-0 self-start font-semibold sm:self-auto"
+        >
+          <option value="month">This month</option>
+          <option value="quarter">This quarter</option>
+          <option value="year">This year</option>
+        </select>
+      </section>
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         {stats.map(({ label, value, icon: Icon, tone, href }) => {
           const body = (

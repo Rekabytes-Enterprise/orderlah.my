@@ -1,10 +1,9 @@
 "use client";
 import { useEffect, useState } from "react";
-import { BellOff, BellRing, Loader2 } from "lucide-react";
 import { shopApi } from "../lib/api";
 
 type PushInfo = { enabled: boolean; publicKey: string | null };
-type State = "unsupported" | "off" | "on" | "blocked" | "busy";
+export type PushState = "unsupported" | "off" | "on" | "blocked" | "busy";
 
 function toKey(base64: string): Uint8Array<ArrayBuffer> {
   const normalized = base64.replace(/-/g, "+").replace(/_/g, "/");
@@ -24,14 +23,11 @@ async function subscribeWith(publicKey: string): Promise<void> {
   await shopApi("/push", "POST", { endpoint: json.endpoint, keys: json.keys });
 }
 
-/**
- * First console load asks for notification permission once, and if the
- * seller allows (or allowed before), subscribes this device automatically —
- * no manual step. The bell stays as the status light and as the retry
- * gesture for platforms that refuse a prompt without one (iOS).
- */
-export function AlertBell({ className = "", withLabel = false }: { className?: string; withLabel?: boolean }) {
-  const [state, setState] = useState<State>("off");
+/** Shared push state for this device: reads the backend, finishes any
+ *  granted-but-unregistered subscription quietly, and prompts once per
+ *  device on first load. Returns the manual toggle for the settings UI. */
+function usePush(): { state: PushState; toggle: () => void } {
+  const [state, setState] = useState<PushState>("off");
 
   useEffect(() => {
     let stop = false;
@@ -56,12 +52,10 @@ export function AlertBell({ className = "", withLabel = false }: { className?: s
         }
         if (Notification.permission === "granted") {
           if (!existing) {
-            // Already allowed but never registered (e.g. the old manual bell
-            // failed): finish the job quietly.
             try {
               await subscribeWith(info.publicKey);
             } catch {
-              /* stay off; the bell click can retry */
+              /* stay off; the settings switch can retry */
             }
           }
           if (!stop) setState("on");
@@ -80,7 +74,7 @@ export function AlertBell({ className = "", withLabel = false }: { className?: s
             }
             if (!stop) setState(permission === "denied" ? "blocked" : "off");
           } catch {
-            // iOS refuses a gesture-less prompt: leave the bell to retry.
+            // iOS refuses a gesture-less prompt: the settings switch retries.
             if (!stop) setState("off");
           }
           return;
@@ -124,25 +118,52 @@ export function AlertBell({ className = "", withLabel = false }: { className?: s
     }
   }
 
-  if (state === "unsupported") return null;
-  const label =
-    state === "on"
-      ? "Order alerts are on for this device"
-      : state === "blocked"
-        ? "Blocked — allow notifications for this site in browser settings, then tap to retry"
-        : state === "busy"
-          ? "Working…"
-          : "Tap to turn on order alerts";
+  return { state, toggle };
+}
+
+/** Invisible: keeps the first-load permission prompt and auto-subscribe
+ *  alive now that the bell is gone from the header. */
+export function PushAuto() {
+  usePush();
+  return null;
+}
+
+/** The switch row for the Settings page. */
+export function AlertToggle() {
+  const { state, toggle } = usePush();
+  if (state === "unsupported") {
+    return (
+      <div className="flex items-center justify-between gap-4">
+        <div>
+          <p className="font-bold">New order alerts</p>
+          <p className="text-sm text-mute">This browser cannot receive push alerts. The console keeps chiming and refreshing while it is open.</p>
+        </div>
+      </div>
+    );
+  }
+  const on = state === "on";
   return (
-    <button type="button" onClick={toggle} title={label} aria-label={label} aria-pressed={state === "on"} className={className}>
-      {state === "busy" ? (
-        <Loader2 size={18} className="animate-spin" />
-      ) : state === "on" ? (
-        <BellRing size={18} className="text-emerald-600" />
-      ) : (
-        <BellOff size={18} className={state === "blocked" ? "text-rose-500" : ""} />
-      )}
-      {withLabel && <span>{state === "on" ? "Order alerts on" : state === "blocked" ? "Alerts blocked" : "Order alerts off"}</span>}
-    </button>
+    <div className="flex items-center justify-between gap-4">
+      <div>
+        <p className="font-bold">New order alerts</p>
+        <p className="text-sm text-mute">Push a notification to this device when an order arrives, even with the console closed.</p>
+        {state === "blocked" && (
+          <p className="mt-1 text-xs font-semibold text-rose-600">
+            Blocked in your browser settings — allow notifications for this site, then switch this back on.
+          </p>
+        )}
+      </div>
+      <button
+        type="button"
+        role="switch"
+        aria-checked={on}
+        aria-label="New order alerts"
+        disabled={state === "busy"}
+        onClick={toggle}
+        className={`relative h-8 w-14 shrink-0 rounded-full transition-colors ${state === "busy" ? "bg-stone-100" : on ? "bg-emerald-500" : "bg-stone-200"}`}
+      >
+        <span className={`absolute top-1 grid h-6 w-6 place-items-center rounded-full bg-white shadow transition-all ${on ? "left-7" : "left-1"} ${state === "busy" ? "opacity-60" : ""}`} />
+      </button>
+    </div>
   );
 }

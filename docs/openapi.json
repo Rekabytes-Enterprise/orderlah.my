@@ -1053,6 +1053,48 @@
         }
       }
     },
+    "/v1/shop/profile": {
+      "get": {
+        "tags": [
+          "shop"
+        ],
+        "summary": "Signed-in seller identity",
+        "description": "Name and email of the seller behind this session, for the Profile page.",
+        "security": [
+          {
+            "ShopToken": []
+          }
+        ],
+        "operationId": "shopProfile",
+        "responses": {
+          "200": {
+            "description": "Seller identity.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "email": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "email"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      }
+    },
     "/v1/shop/push": {
       "get": {
         "tags": [
@@ -1187,6 +1229,76 @@
         "responses": {
           "204": {
             "description": "Removed."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      }
+    },
+    "/v1/shop/revenue": {
+      "get": {
+        "tags": [
+          "shop"
+        ],
+        "summary": "Settled revenue for the current calendar period",
+        "description": "Completed orders (cashback deducted, cancellations excluded) since the start of the chosen period in the shop timezone, across the seller's shops. Returns the period label for display.",
+        "security": [
+          {
+            "ShopToken": []
+          }
+        ],
+        "operationId": "shopRevenue",
+        "parameters": [
+          {
+            "name": "period",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "month",
+                "quarter",
+                "year"
+              ],
+              "default": "month"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Period revenue.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "period": {
+                      "type": "string"
+                    },
+                    "label": {
+                      "type": "string",
+                      "example": "December 2026"
+                    },
+                    "revenue": {
+                      "type": "integer",
+                      "format": "int64",
+                      "description": "Sen."
+                    },
+                    "orders": {
+                      "type": "integer",
+                      "format": "int64"
+                    }
+                  },
+                  "required": [
+                    "period",
+                    "label",
+                    "revenue",
+                    "orders"
+                  ]
+                }
+              }
+            }
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"

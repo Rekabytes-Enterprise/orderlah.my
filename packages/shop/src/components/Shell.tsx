@@ -2,17 +2,18 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { createContext, useContext, useEffect, useState } from "react";
-import { ExternalLink, LayoutDashboard, LogOut, Package, Receipt, Store } from "lucide-react";
+import { ExternalLink, LayoutDashboard, LogOut, Package, Receipt, Store, User } from "lucide-react";
 import { shopApi } from "../lib/api";
 import type { Order } from "../lib/types";
 import { Logo } from "./Logo";
-import { AlertBell } from "./AlertBell";
+import { PushAuto } from "./AlertBell";
 
 const NAV = [
   { href: "/", label: "Overview", icon: LayoutDashboard },
   { href: "/orders", label: "Orders", icon: Receipt },
   { href: "/products", label: "Products", icon: Package },
   { href: "/shops", label: "Shops", icon: Store },
+  { href: "/profile", label: "Profile", icon: User },
 ];
 
 // Always provided by the console layout from SHOP_URL.
@@ -52,6 +53,7 @@ export function Shell({ children, shopUrl, initialPending }: { children: React.R
   return (
     <ShopUrl.Provider value={shopUrl}>
     <div className="min-h-dvh lg:pl-64">
+      <PushAuto />
       <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col border-r border-line bg-white px-4 py-6 lg:flex">
         <div className="px-2"><Logo suffix="shop" /></div>
         <nav className="mt-8 space-y-1">
@@ -66,7 +68,6 @@ export function Shell({ children, shopUrl, initialPending }: { children: React.R
           ))}
         </nav>
         <div className="mt-auto space-y-1 border-t border-line pt-4">
-          <AlertBell className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold text-stone-600 hover:bg-stone-100" withLabel />
           <a href={shopUrl} target="_blank" rel="noreferrer" className="flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold text-stone-600 hover:bg-stone-100">
             <ExternalLink size={18} /> View shop
           </a>
@@ -78,15 +79,12 @@ export function Shell({ children, shopUrl, initialPending }: { children: React.R
 
       <header className="sticky top-0 z-20 flex items-center justify-between border-b border-line bg-white px-4 pb-3 pt-[max(env(safe-area-inset-top),0.75rem)] lg:hidden">
         <Logo suffix="shop" />
-        <div className="flex items-center gap-1">
-          <AlertBell className="grid h-9 w-9 place-items-center rounded-full hover:bg-stone-100" />
-          <button onClick={signOut} aria-label="Sign out" className="grid h-9 w-9 place-items-center rounded-full hover:bg-stone-100"><LogOut size={18} /></button>
-        </div>
+        <button onClick={signOut} aria-label="Sign out" className="grid h-9 w-9 place-items-center rounded-full hover:bg-stone-100"><LogOut size={18} /></button>
       </header>
 
       <main className="mx-auto max-w-6xl px-4 pt-6 pb-28 lg:px-10 lg:pt-10 lg:pb-12">{children}</main>
 
-      <nav className="fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-30 grid grid-cols-4 rounded-2xl border border-line bg-white px-2 shadow-xl lg:hidden">
+      <nav className="fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-30 grid grid-cols-5 rounded-2xl border border-line bg-white px-2 shadow-xl lg:hidden">
         {NAV.map(({ href, label, icon: Icon }) => (
           <Link key={href} href={href} className={`relative flex flex-col items-center gap-1 py-2.5 text-[11px] font-semibold ${isActive(pathname, href) ? "text-brand-600" : "text-stone-400"}`}>
             <Icon size={21} />
