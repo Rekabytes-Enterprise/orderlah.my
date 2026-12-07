@@ -1,6 +1,6 @@
 // Admin service worker: installable and fast to reopen. Data is never cached.
-// v8: absolute icon URL for push notifications.
-const VERSION = "orderlah-shop-v8";
+// v9: full-bleed notification icon (no transparent corners).
+const VERSION = "orderlah-shop-v9";
 
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (event) => {
@@ -23,8 +23,9 @@ self.addEventListener("push", (event) => {
     self.registration.showNotification(data.title || "New order", {
       body: data.body || "",
       tag: data.tag || "orderlah-order",
-      icon: self.location.origin + "/icons/icon-192.png",
-      badge: self.location.origin + "/icons/icon-192.png",
+      // Android draws this as a hard square and paints transparency white,
+      // so use the full-bleed tile, not the rounded app icon.
+      icon: self.location.origin + "/icons/notification-192.png",
       data: data.url || "/orders",
     }),
   );
