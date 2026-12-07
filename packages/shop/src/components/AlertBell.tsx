@@ -14,32 +14,78 @@ function toKey(base64: string): Uint8Array<ArrayBuffer> {
   return bytes;
 }
 
-/** One toggle: the seller's device asks the browser for notification
- *  permission, subscribes through the service worker, and registers the
- *  endpoint with the backend, tied to this seller. Off = unsubscribe. */
+async function subscribeWith(publicKey: string): Promise<void> {
+  const registration = await navigator.serviceWorker.ready;
+  const subscription = await registration.pushManager.subscribe({
+    userVisibleOnly: true,
+    applicationServerKey: toKey(publicKey),
+  });
+  const json = subscription.toJSON();
+  await shopApi("/push", "POST", { endpoint: json.endpoint, keys: json.keys });
+}
+
+/**
+ * First console load asks for notification permission once, and if the
+ * seller allows (or allowed before), subscribes this device automatically —
+ * no manual step. The bell stays as the status light and as the retry
+ * gesture for platforms that refuse a prompt without one (iOS).
+ */
 export function AlertBell({ className = "", withLabel = false }: { className?: string; withLabel?: boolean }) {
   const [state, setState] = useState<State>("off");
 
   useEffect(() => {
     let stop = false;
-    if (!("serviceWorker" in navigator) || !("PushManager" in window)) {
+    if (!("serviceWorker" in navigator) || !("PushManager" in window) || typeof Notification === "undefined") {
       setState("unsupported");
       return;
     }
     shopApi<PushInfo>("/push")
       .then(async (info) => {
         if (stop) return;
-        if (!info.enabled) {
+        if (!info.enabled || !info.publicKey) {
           setState("unsupported");
           return;
         }
+        const registration = await navigator.serviceWorker.ready;
+        if (stop) return;
+        const existing = await registration.pushManager.getSubscription();
+        if (stop) return;
         if (Notification.permission === "denied") {
           setState("blocked");
           return;
         }
-        const registration = await navigator.serviceWorker.ready;
-        const subscription = await registration.pushManager.getSubscription();
-        if (!stop) setState(subscription ? "on" : "off");
+        if (Notification.permission === "granted") {
+          if (!existing) {
+            // Already allowed but never registered (e.g. the old manual bell
+            // failed): finish the job quietly.
+            try {
+              await subscribeWith(info.publicKey);
+            } catch {
+              /* stay off; the bell click can retry */
+            }
+          }
+          if (!stop) setState("on");
+          return;
+        }
+        // Permission never asked: prompt once per device, then subscribe.
+        if (!localStorage.getItem("orderlah.push.asked")) {
+          localStorage.setItem("orderlah.push.asked", "1");
+          try {
+            const permission = await Notification.requestPermission();
+            if (stop) return;
+            if (permission === "granted") {
+              await subscribeWith(info.publicKey);
+              if (!stop) setState("on");
+              return;
+            }
+            if (!stop) setState(permission === "denied" ? "blocked" : "off");
+          } catch {
+            // iOS refuses a gesture-less prompt: leave the bell to retry.
+            if (!stop) setState("off");
+          }
+          return;
+        }
+        if (!stop) setState(existing ? "on" : "off");
       })
       .catch(() => {
         if (!stop) setState("unsupported");
@@ -61,10 +107,6 @@ export function AlertBell({ className = "", withLabel = false }: { className?: s
         setState("off");
         return;
       }
-      if (state === "blocked") {
-        setState("blocked");
-        return;
-      }
       const permission = await Notification.requestPermission();
       if (permission !== "granted") {
         setState(permission === "denied" ? "blocked" : "off");
@@ -75,12 +117,7 @@ export function AlertBell({ className = "", withLabel = false }: { className?: s
         setState("unsupported");
         return;
       }
-      const subscription = await registration.pushManager.subscribe({
-        userVisibleOnly: true,
-        applicationServerKey: toKey(info.publicKey),
-      });
-      const json = subscription.toJSON();
-      await shopApi("/push", "POST", { endpoint: json.endpoint, keys: json.keys });
+      await subscribeWith(info.publicKey);
       setState("on");
     } catch {
       setState("off");
@@ -90,12 +127,12 @@ export function AlertBell({ className = "", withLabel = false }: { className?: s
   if (state === "unsupported") return null;
   const label =
     state === "on"
-      ? "Order alerts are on"
+      ? "Order alerts are on for this device"
       : state === "blocked"
-        ? "Blocked — allow notifications for this site in browser settings"
+        ? "Blocked — allow notifications for this site in browser settings, then tap to retry"
         : state === "busy"
           ? "Working…"
-          : "Turn on order alerts";
+          : "Tap to turn on order alerts";
   return (
     <button type="button" onClick={toggle} title={label} aria-label={label} aria-pressed={state === "on"} className={className}>
       {state === "busy" ? (
