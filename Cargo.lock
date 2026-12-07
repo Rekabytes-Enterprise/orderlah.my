@@ -2094,7 +2094,7 @@ dependencies = [
 
 [[package]]
 name = "orderlah-backend"
-version = "0.1.29"
+version = "0.1.30"
 dependencies = [
  "async-stream",
  "axum",
@@ -2122,7 +2122,7 @@ dependencies = [
 
 [[package]]
 name = "orderlah-db"
-version = "0.1.29"
+version = "0.1.30"
 dependencies = [
  "dotenvy",
  "sqlx",
