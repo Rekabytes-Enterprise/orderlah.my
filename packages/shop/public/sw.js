@@ -1,6 +1,6 @@
 // Admin service worker: installable and fast to reopen. Data is never cached.
-// v7: push listener for new-order alerts.
-const VERSION = "orderlah-shop-v7";
+// v8: absolute icon URL for push notifications.
+const VERSION = "orderlah-shop-v8";
 
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (event) => {
@@ -23,8 +23,8 @@ self.addEventListener("push", (event) => {
     self.registration.showNotification(data.title || "New order", {
       body: data.body || "",
       tag: data.tag || "orderlah-order",
-      icon: "/icons/icon-192.png",
-      badge: "/icons/icon-192.png",
+      icon: self.location.origin + "/icons/icon-192.png",
+      badge: self.location.origin + "/icons/icon-192.png",
       data: data.url || "/orders",
     }),
   );

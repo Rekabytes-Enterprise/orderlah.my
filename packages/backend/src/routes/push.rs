@@ -74,6 +74,33 @@ async fn send_one(
     info: &SubscriptionInfo,
     payload: &[u8],
 ) -> Result<u16, String> {
+    let (uri, headers, body) = build_push_request(push, info, payload)?;
+    let mut rb = reqwest::Request::new(
+        reqwest::Method::POST,
+        uri.parse::<reqwest::Url>().map_err(|e| e.to_string())?,
+    );
+    for (name, value) in headers {
+        rb.headers_mut().insert(
+            reqwest::header::HeaderName::from_bytes(name.as_bytes()).map_err(|e| e.to_string())?,
+            reqwest::header::HeaderValue::from_bytes(value.as_bytes())
+                .map_err(|e| e.to_string())?,
+        );
+    }
+    *rb.body_mut() = Some(reqwest::Body::from(body));
+    let response = client.execute(rb).await.map_err(|e| e.to_string())?;
+    Ok(response.status().as_u16())
+}
+
+/// The wire request: uri, headers, encrypted body.
+type PushRequest = (String, Vec<(String, String)>, Vec<u8>);
+
+/// Builds the exact wire request. Kept pure so a test can pin the header
+/// set against the reference web-push format.
+fn build_push_request(
+    push: &Push,
+    info: &SubscriptionInfo,
+    payload: &[u8],
+) -> Result<PushRequest, String> {
     let mut sig =
         VapidSignatureBuilder::from_base64(&push.private_key, info).map_err(|e| e.to_string())?;
     sig.add_claim("sub", push.subject.clone());
@@ -84,39 +111,62 @@ async fn send_one(
     builder.set_payload(ContentEncoding::Aes128Gcm, payload);
     builder.set_vapid_signature(signature);
     let message = builder.build().map_err(|e| e.to_string())?;
-    // web-push speaks http 0.2 types; rebuild the request on reqwest (http 1)
-    // by value. The VAPID Authorization header arrives inside the payload's
-    // crypto headers.
+    // web-push speaks http 0.2 types; rebuild the request by value. The
+    // VAPID Authorization header arrives inside the payload's crypto
+    // headers.
     let payload = message.payload.ok_or_else(|| "empty payload".to_owned())?;
-    let mut rb = reqwest::Request::new(
-        reqwest::Method::POST,
-        message
-            .endpoint
-            .to_string()
-            .parse::<reqwest::Url>()
-            .map_err(|e| e.to_string())?,
-    );
-    rb.headers_mut()
-        .insert("TTL", reqwest::header::HeaderValue::from(message.ttl));
-    if let Some(urgency) = message.urgency {
-        rb.headers_mut().insert(
-            "Urgency",
-            reqwest::header::HeaderValue::from_str(&urgency.to_string())
-                .map_err(|e| e.to_string())?,
-        );
-    }
-    rb.headers_mut().insert(
-        reqwest::header::CONTENT_TYPE,
-        reqwest::header::HeaderValue::from_static("application/octet-stream"),
-    );
+    let mut headers = vec![
+        ("TTL".to_owned(), message.ttl.to_string()),
+        (
+            "Urgency".to_owned(),
+            message
+                .urgency
+                .map(|u| u.to_string())
+                .unwrap_or_else(|| "normal".to_owned()),
+        ),
+        (
+            "Content-Type".to_owned(),
+            "application/octet-stream".to_owned(),
+        ),
+        // The web-push crate omits this for Aes128Gcm, but browsers need it
+        // to pick the RFC8188 body layout; without it Chromium fails to
+        // decrypt and drops the push event silently.
+        ("Content-Encoding".to_owned(), "aes128gcm".to_owned()),
+    ];
     for (name, value) in payload.crypto_headers {
-        rb.headers_mut().insert(
-            reqwest::header::HeaderName::from_bytes(name.as_bytes()).map_err(|e| e.to_string())?,
-            reqwest::header::HeaderValue::from_bytes(value.as_bytes())
-                .map_err(|e| e.to_string())?,
-        );
+        headers.push((name.to_owned(), value));
     }
-    *rb.body_mut() = Some(reqwest::Body::from(payload.content));
-    let response = client.execute(rb).await.map_err(|e| e.to_string())?;
-    Ok(response.status().as_u16())
+    Ok((message.endpoint.to_string(), headers, payload.content))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn push_request_matches_reference_format() {
+        let push = Push {
+            public_key: "BLNbLHKuN09dxIVZsYx-xvSE7bTBqk-DWckVwJjv7pYbYbJEgTGFqCMLXvVlSIPLs7bNoQODX0uTFw3dXz9TaTU".to_owned(),
+            private_key: "IQ9Ur0ykXoHS9gzfYX0aBjy9lvdrjx_PFUXmie9YRcY".to_owned(),
+            subject: "mailto:admin@orderlah.my".to_owned(),
+        };
+        let info = SubscriptionInfo::new(
+            "https://fcm.googleapis.com/fcm/send/abc:xyz",
+            "BLMbF9ffKBiWQLCKvTHb6LO8Nb6dcUh6TItC455vu2kElga6PQvUmaFyCdykxY2nOSSL3yKgfbmFLRTUaGv4yV8",
+            "xS03Fi5ErfTNH_l9WHE9Ig",
+        );
+        let (uri, headers, body) = build_push_request(&push, &info, b"hello").unwrap();
+        assert_eq!(uri, "https://fcm.googleapis.com/fcm/send/abc:xyz");
+        let names: Vec<String> = headers.iter().map(|(n, _)| n.to_lowercase()).collect();
+        println!("headers={names:?} body={}", body.len());
+        assert!(names.contains(&"ttl".to_owned()));
+        assert!(names.contains(&"authorization".to_owned()));
+        assert!(names.contains(&"content-encoding".to_owned()));
+        // RFC8188: the salt and keyid travel in the body. A Crypto-Key or
+        // Encryption header alongside aes128gcm makes Chromium fail to
+        // decrypt and drop the push event silently.
+        assert!(!names.contains(&"crypto-key".to_owned()));
+        assert!(!names.contains(&"encryption".to_owned()));
+        assert!(!body.is_empty());
+    }
 }
