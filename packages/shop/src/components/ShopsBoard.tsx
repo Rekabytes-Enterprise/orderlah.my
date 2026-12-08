@@ -46,6 +46,11 @@ export function ShopsBoard({ initialShops }: { initialShops: Shop[] }) {
                 <span className="inline-flex items-center gap-1"><Clock size={13} /> {s.prepTimeMin} min</span>
                 {s.address && <span className="inline-flex min-w-0 items-center gap-1"><MapPin size={13} /> <span className="truncate">{s.address}</span></span>}
               </div>
+              <div className="mt-3 flex flex-wrap gap-1.5">
+                {s.acceptsDelivery && <span className="rounded-full bg-canvas px-2.5 py-1 text-[11px] font-bold">Delivery</span>}
+                {s.acceptsPickup && <span className="rounded-full bg-canvas px-2.5 py-1 text-[11px] font-bold">Self pickup</span>}
+                {s.acceptsDineIn && <span className="rounded-full bg-canvas px-2.5 py-1 text-[11px] font-bold">Dine-in</span>}
+              </div>
               <div className="mt-4 flex items-center justify-between border-t border-line pt-4">
                 <label className="flex items-center gap-3 text-sm font-semibold">
                   <Toggle checked={s.isOpen} onChange={(v) => setOpen(s, v)} label="Open for orders" />

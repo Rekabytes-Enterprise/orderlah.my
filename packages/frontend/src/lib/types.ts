@@ -15,6 +15,9 @@ export type Shop = {
   rating: number;
   isOpen: boolean;
   paymentQr: string | null;
+  acceptsDelivery: boolean;
+  acceptsPickup: boolean;
+  acceptsDineIn: boolean;
   productCount: number | null;
 };
 
@@ -35,7 +38,16 @@ export type Product = {
   isFeatured: boolean;
 };
 
-export type ShopDetail = Shop & { categories: Category[]; products: Product[] };
+export type VoucherOffer = {
+  code: string;
+  kind: "percent" | "fixed";
+  value: number;
+  cap: number | null;
+  minSpend: number;
+  validTo: number | null;
+};
+
+export type ShopDetail = Shop & { categories: Category[]; products: Product[]; vouchers: VoucherOffer[] };
 
 export type OrderStatus = "pending" | "preparing" | "ready" | "completed" | "cancelled";
 

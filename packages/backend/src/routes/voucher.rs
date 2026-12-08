@@ -30,7 +30,7 @@ pub async fn check(
     lock: bool,
 ) -> ApiResult<AppliedVoucher> {
     let code = raw_code.trim().to_uppercase();
-    if code.len() < 3 || code.len() > 20 {
+    if code.len() < 3 || code.len() > 10 {
         return Err(ApiError::invalid("That voucher code is not valid here"));
     }
     let lock_sql = if lock { " FOR UPDATE" } else { "" };

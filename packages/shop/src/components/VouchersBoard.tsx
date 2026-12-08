@@ -127,45 +127,84 @@ export function VouchersPanel({ shopId, initialList }: { shopId: number; initial
       {list.length === 0 && !draft ? (
         <p className="mt-4 text-sm text-mute">No vouchers yet. Create a code like LEBARAN5 and share it with your regulars.</p>
       ) : (
-        <div className="mt-4 overflow-x-auto">
-          <table className="table">
-            <thead>
-              <tr><th>Code</th><th>Discount</th><th>Min order</th><th>Used</th><th>Until</th><th>State</th><th /></tr>
-            </thead>
-            <tbody>
-              {list.map((v) => {
-                const spentOut = v.maxUses !== null && v.used >= v.maxUses;
-                const expired = v.validTo !== null && v.validTo < Date.now() / 1000;
-                return (
-                  <tr key={v.id} className={v.isActive && !spentOut && !expired ? "" : "opacity-60"}>
-                    <td className="font-mono font-extrabold">{v.code}</td>
-                    <td>
-                      <p className="font-semibold">{discountLabel(v)}</p>
-                      <p className="text-xs text-mute">{v.perCustomerOnce ? "once per customer" : "unlimited per customer"}</p>
-                    </td>
-                    <td className="text-mute">{v.minSpend ? rm(v.minSpend) : "—"}</td>
-                    <td className="font-bold">{v.used}{v.maxUses !== null && <span className="font-normal text-mute"> / {v.maxUses}</span>}</td>
-                    <td className="text-mute">{v.validTo ? new Date(v.validTo * 1000).toLocaleDateString("en-MY", { day: "numeric", month: "short" }) : "—"}</td>
-                    <td>
-                      <button
-                        type="button"
-                        onClick={() => toggleActive(v)}
-                        disabled={busy === String(v.id)}
-                        className={`rounded-full px-2.5 py-1 text-[11px] font-bold transition ${v.isActive ? "bg-emerald-50 text-emerald-700 hover:bg-emerald-100" : "bg-stone-100 text-stone-500 hover:bg-stone-200"}`}
-                      >
-                        {v.isActive ? "active" : "paused"}
-                      </button>
-                    </td>
-                    <td className="text-right">
-                      <button type="button" onClick={() => edit(v)} aria-label={`Edit ${v.code}`} className="grid h-8 w-8 place-items-center rounded-full hover:bg-stone-100"><Pencil size={14} /></button>
-                      <button type="button" onClick={() => setDeleting(v)} aria-label={`Delete ${v.code}`} className="grid h-8 w-8 place-items-center rounded-full text-rose-600 hover:bg-rose-50"><Trash2 size={14} /></button>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+        <>
+          {/* Mobile: one card per voucher, no sideways scrolling. */}
+          <ul className="mt-4 space-y-3 md:hidden">
+            {list.map((v) => {
+              const spentOut = v.maxUses !== null && v.used >= v.maxUses;
+              const expired = v.validTo !== null && v.validTo < Date.now() / 1000;
+              const dim = !v.isActive || spentOut || expired;
+              return (
+                <li key={v.id} className={`rounded-2xl border border-line bg-white p-4 shadow-card ${dim ? "opacity-60" : ""}`}>
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="font-mono text-base font-extrabold">{v.code}</p>
+                    <button
+                      type="button"
+                      onClick={() => toggleActive(v)}
+                      disabled={busy === String(v.id)}
+                      className={`rounded-full px-2.5 py-1 text-[11px] font-bold transition ${v.isActive ? "bg-emerald-50 text-emerald-700" : "bg-stone-100 text-stone-500"}`}
+                    >
+                      {v.isActive ? "active" : "paused"}
+                    </button>
+                  </div>
+                  <p className="mt-1 text-sm font-bold">{discountLabel(v)}</p>
+                  <p className="mt-0.5 text-xs text-mute">
+                    {[
+                      v.minSpend ? `min ${rm(v.minSpend)}` : null,
+                      v.maxUses !== null ? `used ${v.used}/${v.maxUses}` : `used ${v.used}`,
+                      v.validTo ? `till ${new Date(v.validTo * 1000).toLocaleDateString("en-MY", { day: "numeric", month: "short" })}` : null,
+                      v.perCustomerOnce ? "once per customer" : null,
+                    ].filter(Boolean).join(" · ")}
+                  </p>
+                  <div className="mt-3 flex gap-2">
+                    <button type="button" onClick={() => edit(v)} className="btn-ghost flex-1 py-2 text-xs"><Pencil size={13} /> Edit</button>
+                    <button type="button" onClick={() => setDeleting(v)} className="btn flex-1 border border-rose-200 bg-white py-2 text-xs text-rose-700 hover:bg-rose-50"><Trash2 size={13} /> Delete</button>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+          {/* Desktop: the compact table. */}
+          <div className="mt-4 hidden overflow-x-auto md:block">
+            <table className="table">
+              <thead>
+                <tr><th>Code</th><th>Discount</th><th>Min order</th><th>Used</th><th>Until</th><th>State</th><th /></tr>
+              </thead>
+              <tbody>
+                {list.map((v) => {
+                  const spentOut = v.maxUses !== null && v.used >= v.maxUses;
+                  const expired = v.validTo !== null && v.validTo < Date.now() / 1000;
+                  return (
+                    <tr key={v.id} className={v.isActive && !spentOut && !expired ? "" : "opacity-60"}>
+                      <td className="font-mono font-extrabold">{v.code}</td>
+                      <td>
+                        <p className="font-semibold">{discountLabel(v)}</p>
+                        <p className="text-xs text-mute">{v.perCustomerOnce ? "once per customer" : "unlimited per customer"}</p>
+                      </td>
+                      <td className="text-mute">{v.minSpend ? rm(v.minSpend) : "—"}</td>
+                      <td className="font-bold">{v.used}{v.maxUses !== null && <span className="font-normal text-mute"> / {v.maxUses}</span>}</td>
+                      <td className="text-mute">{v.validTo ? new Date(v.validTo * 1000).toLocaleDateString("en-MY", { day: "numeric", month: "short" }) : "—"}</td>
+                      <td>
+                        <button
+                          type="button"
+                          onClick={() => toggleActive(v)}
+                          disabled={busy === String(v.id)}
+                          className={`rounded-full px-2.5 py-1 text-[11px] font-bold transition ${v.isActive ? "bg-emerald-50 text-emerald-700 hover:bg-emerald-100" : "bg-stone-100 text-stone-500 hover:bg-stone-200"}`}
+                        >
+                          {v.isActive ? "active" : "paused"}
+                        </button>
+                      </td>
+                      <td className="text-right">
+                        <button type="button" onClick={() => edit(v)} aria-label={`Edit ${v.code}`} className="grid h-8 w-8 place-items-center rounded-full hover:bg-stone-100"><Pencil size={14} /></button>
+                        <button type="button" onClick={() => setDeleting(v)} aria-label={`Delete ${v.code}`} className="grid h-8 w-8 place-items-center rounded-full text-rose-600 hover:bg-rose-50"><Trash2 size={14} /></button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </>
       )}
 
       {draft && (
@@ -177,7 +216,7 @@ export function VouchersPanel({ shopId, initialList }: { shopId: number; initial
             </div>
 
             <label className="label mt-6 block" htmlFor="v-code">Code</label>
-            <input id="v-code" className="input font-mono font-bold uppercase" value={draft.code} onChange={(e) => set("code", e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 20))} placeholder="LEBARAN5" maxLength={20} />
+            <input id="v-code" className="input font-mono font-bold uppercase" value={draft.code} onChange={(e) => set("code", e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 10))} placeholder="LEBARAN5" maxLength={10} />
 
             <div className="mt-4 flex gap-2">
               {(["fixed", "percent"] as const).map((k) => (

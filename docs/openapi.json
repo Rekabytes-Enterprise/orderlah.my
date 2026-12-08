@@ -359,11 +359,51 @@
                           "items": {
                             "$ref": "#/components/schemas/Product"
                           }
+                        },
+                        "vouchers": {
+                          "type": "array",
+                          "maxItems": 5,
+                          "description": "Vouchers currently usable at this shop: active, within dates, uses left. Terms only - no counters.",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "code": {
+                                "type": "string"
+                              },
+                              "kind": {
+                                "type": "string",
+                                "enum": [
+                                  "percent",
+                                  "fixed"
+                                ]
+                              },
+                              "value": {
+                                "type": "integer"
+                              },
+                              "cap": {
+                                "type": [
+                                  "integer",
+                                  "null"
+                                ]
+                              },
+                              "minSpend": {
+                                "type": "integer"
+                              },
+                              "validTo": {
+                                "type": [
+                                  "integer",
+                                  "null"
+                                ],
+                                "format": "int64"
+                              }
+                            }
+                          }
                         }
                       },
                       "required": [
                         "categories",
-                        "products"
+                        "products",
+                        "vouchers"
                       ]
                     }
                   ]
@@ -1327,7 +1367,7 @@
                   },
                   "code": {
                     "type": "string",
-                    "maxLength": 20
+                    "maxLength": 10
                   },
                   "subtotal": {
                     "type": "integer",
@@ -2613,6 +2653,18 @@
               "null"
             ],
             "description": "Seller's DuitNow/FPX QR image; shown at checkout."
+          },
+          "acceptsDelivery": {
+            "type": "boolean",
+            "description": "Whether customers may order for delivery from this shop."
+          },
+          "acceptsPickup": {
+            "type": "boolean",
+            "description": "Whether customers may order for self pickup."
+          },
+          "acceptsDineIn": {
+            "type": "boolean",
+            "description": "Whether customers may order for dine-in (table number required)."
           }
         },
         "required": [
@@ -2972,17 +3024,19 @@
           "type": {
             "type": "string",
             "enum": [
-              "delivery"
+              "delivery",
+              "pickup",
+              "dine_in"
             ],
-            "description": "Delivery only for now; pickup and dine_in are rejected."
+            "description": "Must be switched on for the shop. Delivery requires deliveryAddress; dine_in requires tableNo; pickup needs neither."
           },
           "tableNo": {
             "type": [
               "string",
               "null"
             ],
-            "maxLength": 10,
-            "description": "Required for dine_in, dropped for pickup."
+            "maxLength": 20,
+            "description": "Required for dine_in, ignored otherwise."
           },
           "note": {
             "type": "string",
@@ -3041,7 +3095,7 @@
               "string",
               "null"
             ],
-            "maxLength": 20,
+            "maxLength": 10,
             "description": "Voucher code to redeem. Validated server-side in the order transaction; the use is refunded if the seller later cancels."
           }
         },
@@ -3128,6 +3182,18 @@
               "null"
             ],
             "description": "Uploaded QR image path or https link."
+          },
+          "acceptsDelivery": {
+            "type": "boolean",
+            "default": true
+          },
+          "acceptsPickup": {
+            "type": "boolean",
+            "default": true
+          },
+          "acceptsDineIn": {
+            "type": "boolean",
+            "default": true
           }
         },
         "required": [
@@ -3548,7 +3614,7 @@
           },
           "code": {
             "type": "string",
-            "description": "3-20 letters and digits; stored uppercase."
+            "description": "3-10 letters and digits; stored uppercase."
           },
           "kind": {
             "type": "string",

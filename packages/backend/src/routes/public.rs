@@ -110,9 +110,36 @@ async fn shop_detail(
     .bind(id)
     .fetch_all(&mut *tx)
     .await?;
+    // Vouchers the customer can still use right now: active, in date, uses
+    // left. Terms only — no counters or per-customer data leak.
+    let vouchers = sqlx::query(
+        "SELECT code, kind, value, cap, min_spend, valid_to FROM vouchers
+         WHERE shop_id = $1 AND is_active
+           AND (valid_from IS NULL OR valid_from <= $2)
+           AND (valid_to IS NULL OR valid_to >= $2)
+           AND (max_uses IS NULL OR used < max_uses)
+         ORDER BY created_at DESC LIMIT 5",
+    )
+    .bind(id)
+    .bind(now())
+    .fetch_all(&mut *tx)
+    .await?;
     let mut shop = models::shop(&row);
     shop["categories"] = categories.iter().map(models::category).collect();
     shop["products"] = products.iter().map(models::product).collect();
+    shop["vouchers"] = vouchers
+        .iter()
+        .map(|r| {
+            json!({
+                "code": r.get::<String, _>("code"),
+                "kind": r.get::<String, _>("kind"),
+                "value": r.get::<i32, _>("value"),
+                "cap": r.get::<Option<i32>, _>("cap"),
+                "minSpend": r.get::<i32, _>("min_spend"),
+                "validTo": r.get::<Option<i64>, _>("valid_to"),
+            })
+        })
+        .collect();
     tx.commit().await?;
     Ok(Json(shop))
 }
@@ -152,7 +179,6 @@ struct OrderInput {
     #[serde(rename = "type")]
     order_type: String,
     #[serde(default)]
-    #[allow(dead_code)] // accepted for compatibility; delivery ignores it
     table_no: Option<String>,
     #[serde(default)]
     delivery_address: Option<String>,
@@ -238,15 +264,25 @@ async fn create_order(
         return Err(ApiError::invalid("Phone number looks too short"));
     }
     let note = models::text(&input.note, "Note", 300, false)?;
-    if input.order_type != "delivery" {
-        return Err(ApiError::invalid("Delivery is the only option for now"));
+    if !["delivery", "pickup", "dine_in"].contains(&input.order_type.as_str()) {
+        return Err(ApiError::invalid("Unknown order option"));
     }
-    let delivery_address = Some(models::text(
+    let table_no = if input.order_type == "dine_in" {
+        Some(models::text(
+            input.table_no.as_deref().unwrap_or(""),
+            "Table number",
+            20,
+            true,
+        )?)
+    } else {
+        None
+    };
+    let address_given = models::text(
         input.delivery_address.as_deref().unwrap_or(""),
         "Delivery address",
         200,
-        true,
-    )?);
+        false,
+    )?;
     // QR payment is the flow: the receipt the customer attached at checkout
     // is mandatory so the seller can confirm against it.
     let payment_proof = match input.payment_proof.as_deref() {
@@ -283,7 +319,7 @@ async fn create_order(
     let order_type = input.order_type;
     let mut tx = state.store.tx().await?;
     let shop = sqlx::query(
-        "SELECT name, is_open, slug, payment_qr, next_order_no, seller_id FROM shops WHERE id = $1 FOR UPDATE",
+        "SELECT name, is_open, slug, payment_qr, next_order_no, seller_id, accepts_delivery, accepts_pickup, accepts_dine_in FROM shops WHERE id = $1 FOR UPDATE",
     )
     .bind(shop_id)
     .fetch_optional(&mut *tx)
@@ -301,6 +337,27 @@ async fn create_order(
             shop.get::<String, _>("name")
         )));
     }
+    // The shop decides which ways to order it actually offers.
+    let accepts = match order_type.as_str() {
+        "delivery" => shop.get::<bool, _>("accepts_delivery"),
+        "pickup" => shop.get::<bool, _>("accepts_pickup"),
+        _ => shop.get::<bool, _>("accepts_dine_in"),
+    };
+    if !accepts {
+        return Err(ApiError::conflict(format!(
+            "{} does not offer this option",
+            shop.get::<String, _>("name")
+        )));
+    }
+    let delivery_address = match order_type.as_str() {
+        "delivery" => {
+            if address_given.is_empty() {
+                return Err(ApiError::invalid("Enter a delivery address"));
+            }
+            Some(address_given)
+        }
+        _ => None,
+    };
     let ids: Vec<i64> = items.iter().map(|i| i.0).collect();
     let products: HashMap<i64, (String, i32, Option<String>, bool)> = sqlx::query(
         "SELECT id, name, price, image, is_available FROM products WHERE shop_id = $1 AND id = ANY($2)",
@@ -413,7 +470,7 @@ async fn create_order(
     .bind(&name)
     .bind(&phone)
     .bind(&order_type)
-    .bind::<Option<String>>(None)
+    .bind(&table_no)
     .bind(&delivery_address)
     .bind(&note)
     .bind(subtotal)

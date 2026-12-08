@@ -3,7 +3,7 @@ use sqlx::{Executor, Row, postgres::PgRow};
 
 use crate::error::ApiResult;
 
-pub const SHOP_COLUMNS: &str = "s.id, s.slug, s.name, s.tagline, s.description, s.logo, s.cover, s.address, s.district, s.waze_url, s.phone, s.hours, s.prep_time_min, s.rating, s.is_open, s.payment_qr, s.seller_id, s.created_at";
+pub const SHOP_COLUMNS: &str = "s.id, s.slug, s.name, s.tagline, s.description, s.logo, s.cover, s.address, s.district, s.waze_url, s.phone, s.hours, s.prep_time_min, s.rating, s.is_open, s.payment_qr, s.accepts_delivery, s.accepts_pickup, s.accepts_dine_in, s.seller_id, s.created_at";
 
 pub fn shop(row: &PgRow) -> Value {
     json!({
@@ -23,6 +23,9 @@ pub fn shop(row: &PgRow) -> Value {
         "rating": row.get::<f64, _>("rating"),
         "isOpen": row.get::<bool, _>("is_open"),
         "paymentQr": row.try_get::<Option<String>, _>("payment_qr").ok().flatten(),
+        "acceptsDelivery": row.try_get::<bool, _>("accepts_delivery").unwrap_or(true),
+        "acceptsPickup": row.try_get::<bool, _>("accepts_pickup").unwrap_or(true),
+        "acceptsDineIn": row.try_get::<bool, _>("accepts_dine_in").unwrap_or(true),
         "sellerId": row.try_get::<i64, _>("seller_id").ok(),
         "productCount": row.try_get::<i64, _>("product_count").ok(),
         "createdAt": row.get::<i64, _>("created_at"),

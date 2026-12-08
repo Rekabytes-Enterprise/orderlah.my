@@ -15,6 +15,9 @@ export type Shop = {
   rating: number;
   isOpen: boolean;
   paymentQr: string | null;
+  acceptsDelivery: boolean;
+  acceptsPickup: boolean;
+  acceptsDineIn: boolean;
   productCount: number | null;
 };
 

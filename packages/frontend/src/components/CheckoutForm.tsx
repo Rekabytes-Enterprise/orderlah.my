@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, ArrowRight, Check, Gift, Loader2, Paperclip, QrCode, ShoppingBag, TicketPercent, Truck, User, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, Gift, Loader2, Paperclip, QrCode, ShoppingBag, TicketPercent, Truck, User, Utensils, X } from "lucide-react";
 import { loadProfile, saveProfile, useCart } from "../lib/cart";
 import { api, ApiError, uploadReceipt } from "../lib/api";
 import { rm } from "../lib/format";
@@ -16,6 +16,8 @@ export function CheckoutForm({ signedIn, rekaWeb }: { signedIn: boolean; rekaWeb
   const { cart, ready, subtotal, count, clear } = useCart();
   const [step, setStep] = useState<Step>("details");
   const [deliveryAddress, setDeliveryAddress] = useState("");
+  const [tableNo, setTableNo] = useState("");
+  const [mode, setMode] = useState<"delivery" | "pickup" | "dine_in">("delivery");
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [note, setNote] = useState("");
@@ -63,6 +65,20 @@ export function CheckoutForm({ signedIn, rekaWeb }: { signedIn: boolean; rekaWeb
   }, [cart?.shopSlug]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const qr = shop?.paymentQr ?? null;
+  // Only modes the shop offers; the chosen one falls back to the first
+  // available once the shop record arrives.
+  const offered = shop
+    ? ([
+        shop.acceptsDelivery && "delivery",
+        shop.acceptsPickup && "pickup",
+        shop.acceptsDineIn && "dine_in",
+      ].filter(Boolean) as ("delivery" | "pickup" | "dine_in")[])
+    : ["delivery" as const];
+  const activeMode = offered.includes(mode) ? mode : offered[0];
+  useEffect(() => {
+    if (shop && !offered.includes(mode)) setMode(offered[0]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shop]);
   // A voucher change invalidates the quote: prices moved, so start clean.
   useEffect(() => {
     setVoucher(null);
@@ -97,7 +113,8 @@ export function CheckoutForm({ signedIn, rekaWeb }: { signedIn: boolean; rekaWeb
 
   function submitDetails(event: React.FormEvent) {
     event.preventDefault();
-    if (!deliveryAddress.trim()) return setError("Enter a delivery address");
+    if (activeMode === "delivery" && !deliveryAddress.trim()) return setError("Enter a delivery address");
+    if (activeMode === "dine_in" && !tableNo.trim()) return setError("Enter your table number");
     if (!name.trim() || !phone.trim()) return setError("Name and phone are required");
     setError("");
     setStep("pay");
@@ -146,8 +163,9 @@ export function CheckoutForm({ signedIn, rekaWeb }: { signedIn: boolean; rekaWeb
           shopId: cart.shopId,
           customerName: name,
           customerPhone: phone,
-          type: "delivery",
-          deliveryAddress,
+          type: activeMode,
+          deliveryAddress: activeMode === "delivery" ? deliveryAddress : "",
+          tableNo: activeMode === "dine_in" ? tableNo : null,
           paymentProof: proof.url,
           pointsToUse,
           voucher: voucher?.code ?? null,
@@ -201,9 +219,41 @@ export function CheckoutForm({ signedIn, rekaWeb }: { signedIn: boolean; rekaWeb
         {step === "details" && (
           <form onSubmit={submitDetails} className="space-y-4">
             <section className="rounded-3xl bg-white p-5 shadow-card">
-              <h2 className="font-extrabold flex items-center gap-2"><Truck size={18} className="text-brand-600" /> Delivery to</h2>
-              <textarea value={deliveryAddress} onChange={(e) => setDeliveryAddress(e.target.value.slice(0, 200))} required rows={2} maxLength={200} placeholder="Full address — street, number, postcode, area" className="input mt-3 resize-none" />
-              <p className="mt-1 text-xs text-mute">The rider brings it here. We will call you on the phone below.</p>
+              <h2 className="font-extrabold">How do you want it?</h2>
+              {offered.length > 1 && (
+                <div className="mt-3 flex gap-2">
+                  {([["delivery", "Delivery", Truck], ["pickup", "Self pickup", ShoppingBag], ["dine_in", "Dine-in", Utensils]] as const)
+                    .filter(([k]) => offered.includes(k))
+                    .map(([k, label, Icon]) => (
+                      <button
+                        key={k}
+                        type="button"
+                        onClick={() => setMode(k)}
+                        className={`flex flex-1 items-center justify-center gap-1.5 rounded-xl border-2 px-3 py-2.5 text-sm font-bold transition ${activeMode === k ? "border-brand-500 bg-brand-50 text-brand-600" : "border-line bg-white text-stone-500 hover:border-brand-200"}`}
+                      >
+                        <Icon size={15} /> {label}
+                      </button>
+                    ))}
+                </div>
+              )}
+              {activeMode === "delivery" && (
+                <>
+                  <textarea value={deliveryAddress} onChange={(e) => setDeliveryAddress(e.target.value.slice(0, 200))} required rows={2} maxLength={200} placeholder="Full address — street, number, postcode, area" className="input mt-3 resize-none" />
+                  <p className="mt-1 text-xs text-mute">The rider brings it here. We will call you on the phone below.</p>
+                </>
+              )}
+              {activeMode === "pickup" && (
+                <p className="mt-3 text-sm text-mute">Pay by QR when you order, then collect at the counter when it's ready.</p>
+              )}
+              {activeMode === "dine_in" && (
+                <>
+                  <label className="mt-3 block">
+                    <span className="text-sm font-bold">Table number</span>
+                    <input value={tableNo} onChange={(e) => setTableNo(e.target.value.slice(0, 20))} required maxLength={20} placeholder="e.g. 12" className="input mt-1.5" />
+                  </label>
+                  <p className="mt-1 text-xs text-mute">The cafe brings it to your table.</p>
+                </>
+              )}
             </section>
             <section className="rounded-3xl bg-white p-5 shadow-card">
               <h2 className="font-extrabold">Your details</h2>
@@ -286,7 +336,8 @@ export function CheckoutForm({ signedIn, rekaWeb }: { signedIn: boolean; rekaWeb
                 <div className="mt-3 flex gap-2">
                   <input
                     value={voucherInput}
-                    onChange={(e) => setVoucherInput(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 20))}
+                    onChange={(e) => setVoucherInput(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 10))}
+                    maxLength={10}
                     placeholder="Enter code"
                     className="input font-mono text-sm font-bold uppercase"
                     onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); applyVoucher(); } }}

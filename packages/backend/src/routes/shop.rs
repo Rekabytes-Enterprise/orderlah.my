@@ -393,6 +393,12 @@ struct ShopInput {
     is_open: bool,
     #[serde(default)]
     payment_qr: Option<String>,
+    #[serde(default = "yes")]
+    accepts_delivery: bool,
+    #[serde(default = "yes")]
+    accepts_pickup: bool,
+    #[serde(default = "yes")]
+    accepts_dine_in: bool,
 }
 fn default_prep() -> i32 {
     15
@@ -416,6 +422,9 @@ struct CleanShop {
     prep: i32,
     open: bool,
     payment_qr: Option<String>,
+    accepts_delivery: bool,
+    accepts_pickup: bool,
+    accepts_dine_in: bool,
 }
 
 fn slugify(value: &str) -> String {
@@ -472,6 +481,9 @@ fn clean_shop(input: ShopInput) -> ApiResult<CleanShop> {
             "Prep time must be between 1 and 180 minutes",
         ));
     }
+    if !(input.accepts_delivery || input.accepts_pickup || input.accepts_dine_in) {
+        return Err(ApiError::invalid("Turn on at least one order option"));
+    }
     let name = models::text(&input.name, "Name", 80, true)?;
     let slug = slugify(if input.slug.trim().is_empty() {
         &name
@@ -492,6 +504,9 @@ fn clean_shop(input: ShopInput) -> ApiResult<CleanShop> {
         prep: input.prep_time_min,
         open: input.is_open,
         payment_qr: models::image(input.payment_qr.as_deref(), "Payment QR")?,
+        accepts_delivery: input.accepts_delivery,
+        accepts_pickup: input.accepts_pickup,
+        accepts_dine_in: input.accepts_dine_in,
         name,
     })
 }
@@ -575,8 +590,8 @@ async fn create_shop(
     }
     let slug = unique_slug(tx.as_mut(), &s.slug, 0).await?;
     let id: i64 = sqlx::query_scalar(
-        "INSERT INTO shops (slug, name, tagline, description, logo, cover, address, district, waze_url, phone, hours, prep_time_min, is_open, payment_qr, seller_id)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) RETURNING id",
+        "INSERT INTO shops (slug, name, tagline, description, logo, cover, address, district, waze_url, phone, hours, prep_time_min, is_open, payment_qr, accepts_delivery, accepts_pickup, accepts_dine_in, seller_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18) RETURNING id",
     )
     .bind(&slug)
     .bind(&s.name)
@@ -592,6 +607,9 @@ async fn create_shop(
     .bind(s.prep)
     .bind(s.open)
     .bind(&s.payment_qr)
+    .bind(s.accepts_delivery)
+    .bind(s.accepts_pickup)
+    .bind(s.accepts_dine_in)
     .bind(owner)
     .fetch_one(&mut *tx)
     .await?;
@@ -613,9 +631,10 @@ async fn update_shop(
     let slug = unique_slug(tx.as_mut(), &s.slug, id).await?;
     let n = sqlx::query(&format!(
         "UPDATE shops SET slug = $1, name = $2, tagline = $3, description = $4, logo = $5, cover = $6,
-           address = $7, district = $8, waze_url = $9, phone = $10, hours = $11, prep_time_min = $12, is_open = $13, payment_qr = $14
-         WHERE id = $15 AND {}",
-        scope("id", 16)
+           address = $7, district = $8, waze_url = $9, phone = $10, hours = $11, prep_time_min = $12, is_open = $13, payment_qr = $14,
+           accepts_delivery = $15, accepts_pickup = $16, accepts_dine_in = $17
+         WHERE id = $18 AND {}",
+        scope("id", 19)
     ))
     .bind(&slug)
     .bind(&s.name)
@@ -631,6 +650,9 @@ async fn update_shop(
     .bind(s.prep)
     .bind(s.open)
     .bind(&s.payment_qr)
+    .bind(s.accepts_delivery)
+    .bind(s.accepts_pickup)
+    .bind(s.accepts_dine_in)
     .bind(id)
     .bind(user.0)
     .execute(&mut *tx)
@@ -1390,13 +1412,13 @@ fn voucher_json(row: &sqlx::postgres::PgRow) -> Value {
 fn check_voucher_input(i: &VoucherInput) -> ApiResult<String> {
     let code = i.code.trim().to_uppercase();
     if code.len() < 3
-        || code.len() > 20
+        || code.len() > 10
         || !code
             .chars()
             .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit())
     {
         return Err(ApiError::invalid(
-            "A code is 3-20 letters and digits, like LEBARAN5",
+            "A code is 3-10 letters and digits, like LEBARAN5",
         ));
     }
     match i.kind.as_str() {

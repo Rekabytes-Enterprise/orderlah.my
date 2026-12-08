@@ -11,12 +11,13 @@ import { VouchersPanel } from "./VouchersBoard";
 import { Confirm, ErrorNote, Toggle } from "./ui";
 import { useShopUrl } from "./Shell";
 
-const EMPTY: ShopDraft = { name: "", slug: "", tagline: "", description: "", logo: null, cover: null, address: "", district: "", wazeUrl: null, phone: "", hours: "", prepTimeMin: 15, isOpen: true, paymentQr: null };
+const EMPTY: ShopDraft = { name: "", slug: "", tagline: "", description: "", logo: null, cover: null, address: "", district: "", wazeUrl: null, phone: "", hours: "", prepTimeMin: 15, isOpen: true, paymentQr: null, acceptsDelivery: true, acceptsPickup: true, acceptsDineIn: true };
 
 const draftFrom = (s: Shop): ShopDraft => ({
   name: s.name, slug: s.slug, tagline: s.tagline, description: s.description,
   logo: s.logo, cover: s.cover, address: s.address, district: s.district, wazeUrl: s.wazeUrl, phone: s.phone, hours: s.hours,
   prepTimeMin: s.prepTimeMin, isOpen: s.isOpen, paymentQr: s.paymentQr,
+  acceptsDelivery: s.acceptsDelivery, acceptsPickup: s.acceptsPickup, acceptsDineIn: s.acceptsDineIn,
 });
 
 /** Shop and its menu sections arrive server-rendered; all edits stay here. */
@@ -139,6 +140,18 @@ export function ShopEditorForm({ id, isNew = false, initialShop, initialCategori
               <span><span className="block text-sm font-semibold">Taking orders</span><span className="text-xs text-mute">Customers can browse a closed shop but cannot check out</span></span>
               <Toggle checked={shop.isOpen} onChange={(v) => set("isOpen", v)} label="Taking orders" />
             </label>
+            <div className="rounded-2xl bg-stone-50 p-4">
+              <p className="text-sm font-semibold">Order options</p>
+              <p className="text-xs text-mute">Ways customers may order. At least one must stay on.</p>
+              <div className="mt-3 space-y-2">
+                {([["acceptsDelivery", "Delivery", "Rider brings the order to the customer's address"], ["acceptsPickup", "Self pickup", "Customer pays by QR and collects at the counter"], ["acceptsDineIn", "Dine-in", "Customer gives a table number and the cafe serves there"]] as const).map(([key, label, hint]) => (
+                  <label key={key} className="flex items-center justify-between gap-4 rounded-xl bg-white px-3.5 py-2.5 shadow-card">
+                    <span><span className="block text-sm font-semibold">{label}</span><span className="text-xs text-mute">{hint}</span></span>
+                    <Toggle checked={shop[key]} onChange={(v) => set(key, v)} label={label} />
+                  </label>
+                ))}
+              </div>
+            </div>
           </section>
           <section className="space-y-6">
             <div className="card space-y-5 p-6">

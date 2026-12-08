@@ -2,8 +2,8 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronLeft, Clock, Info, MapPin, Navigation2, Phone, Plus, Search, Share2, Star, X } from "lucide-react";
-import type { Product, ShopDetail } from "../lib/types";
+import { Check, ChevronLeft, Clock, Info, MapPin, Navigation2, Phone, Plus, Search, Share2, Star, TicketPercent, X } from "lucide-react";
+import type { Product, ShopDetail, VoucherOffer } from "../lib/types";
 import { rm } from "../lib/format";
 import { useCart } from "../lib/cart";
 import { Img } from "./Img";
@@ -142,15 +142,25 @@ export function ShopView({ shop, initialItem }: { shop: ShopDetail; initialItem:
               <Info size={15} /> Shop info
             </button>
           </div>
-          <div className="mt-4 grid grid-cols-2 gap-2 text-center text-xs font-semibold">
-            <div className="rounded-2xl bg-canvas px-3 py-2.5">Self pickup</div>
-            <div className="rounded-2xl bg-canvas px-3 py-2.5">Dine-in</div>
+          <div className="mt-4 grid gap-2 text-center text-xs font-semibold" style={{ gridTemplateColumns: `repeat(${[shop.acceptsDelivery, shop.acceptsPickup, shop.acceptsDineIn].filter(Boolean).length || 1}, minmax(0, 1fr))` }}>
+            {shop.acceptsDelivery && <div className="rounded-2xl bg-canvas px-3 py-2.5">Delivery</div>}
+            {shop.acceptsPickup && <div className="rounded-2xl bg-canvas px-3 py-2.5">Self pickup</div>}
+            {shop.acceptsDineIn && <div className="rounded-2xl bg-canvas px-3 py-2.5">Dine-in</div>}
           </div>
           {!shop.isOpen && (
             <p className="mt-3 rounded-2xl bg-amber-50 px-4 py-3 text-sm text-amber-800">This cafe is closed right now. You can browse the menu and order when they open.</p>
           )}
         </div>
       </section>
+
+      {/* Active vouchers, tap to copy — between the profile and the menu tabs. */}
+      {shop.vouchers.length > 0 && (
+        <section className="mt-4 px-4 md:px-0">
+          <div className="no-scrollbar -mx-1 flex gap-3 overflow-x-auto px-1 pb-1">
+            {shop.vouchers.map((v) => <VoucherCard key={v.code} voucher={v} />)}
+          </div>
+        </section>
+      )}
 
       {/* Sticky tabs */}
       <div className="sticky top-0 z-20 mt-4 border-b border-line bg-canvas/90 backdrop-blur-xl md:top-16">
@@ -292,5 +302,43 @@ function AboutSheet({ shop, onClose }: { shop: ShopDetail; onClose: () => void }
         ) : null}
       </div>
     </div>
+  );
+}
+
+/** One offer tile on the shop page: code, discount, terms, tap to copy. */
+function VoucherCard({ voucher }: { voucher: VoucherOffer }) {
+  const [copied, setCopied] = useState(false);
+  const discount = voucher.kind === "percent" ? `${voucher.value}% off` : `${rm(voucher.value)} off`;
+  const terms = [
+    voucher.cap ? `max ${rm(voucher.cap)}` : null,
+    voucher.minSpend ? `min ${rm(voucher.minSpend)}` : null,
+    voucher.validTo ? `till ${new Date(voucher.validTo * 1000).toLocaleDateString("en-MY", { day: "numeric", month: "short" })}` : null,
+  ].filter(Boolean).join(" · ");
+
+  async function grab() {
+    await navigator.clipboard?.writeText(voucher.code).catch(() => undefined);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1800);
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={grab}
+      className="flex w-64 shrink-0 items-center gap-3 rounded-2xl border-2 border-dashed border-brand-200 bg-brand-50/50 px-4 py-3 text-left transition hover:bg-brand-50"
+    >
+      <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-white text-brand-500 shadow-card">
+        {copied ? <Check size={18} className="text-emerald-500" /> : <TicketPercent size={18} />}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="flex items-center gap-2">
+          <span className="font-mono text-sm font-extrabold">{voucher.code}</span>
+          <span className="text-sm font-bold text-brand-600">{discount}</span>
+        </span>
+        <span className="mt-0.5 block truncate text-[11px] text-mute">
+          {terms} · {copied ? "Copied!" : "tap to copy"}
+        </span>
+      </span>
+    </button>
   );
 }
