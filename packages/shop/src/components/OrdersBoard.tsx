@@ -1,10 +1,11 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { BellRing, Camera, Check, ChefHat, Clock, Gift, ImagePlus, Loader2, MessageSquareText, Paperclip, Phone, Store, TicketPercent, Truck, Utensils, X } from "lucide-react";
+import { BellRing, Camera, Check, ChefHat, Clock, Download, Gift, ImagePlus, Loader2, MessageSquareText, Paperclip, Phone, Printer, Store, TicketPercent, Truck, Utensils, X } from "lucide-react";
 import { shopApi, uploadPhoto } from "../lib/api";
 import { clock, rm, timeAgo } from "../lib/format";
 import type { Order, OrderStatus, Shop } from "../lib/types";
 import { Img } from "./Img";
+import { ReceiptSheet } from "./ReceiptSheet";
 import { Confirm, Empty, ErrorNote, PageTitle, StatusPill } from "./ui";
 
 const TABS = [
@@ -45,6 +46,8 @@ export function OrdersBoard({ initialShops, initialOrders }: { initialShops: Sho
   const [error, setError] = useState("");
   const [busy, setBusy] = useState("");
   const [cancelling, setCancelling] = useState<Order | null>(null);
+  const [receiptFor, setReceiptFor] = useState<Order | null>(null);
+  const closeReceipt = useCallback(() => setReceiptFor(null), []);
   const [fresh, setFresh] = useState<Set<string>>(new Set());
   // Orders already on the first page must not chime when the poll starts.
   const seen = useRef<Set<string> | null>(new Set(initialOrders.filter((o) => o.status === "pending").map((o) => o.id)));
@@ -284,6 +287,12 @@ export function OrdersBoard({ initialShops, initialOrders }: { initialShops: Sho
                       <Gift size={13} /> Cashback used −{rm(o.pointsDiscount)} ({o.pointsUsed.toLocaleString("en-MY")} pts) · confirm {rm(o.payable)}, not {rm(o.total)}
                     </p>
                   )}
+                  {o.status !== "cancelled" && (
+                    <div className="mt-3 grid grid-cols-2 gap-2">
+                      <button type="button" onClick={() => setReceiptFor(o)} className="btn-ghost px-3"><Printer size={16} /> Print</button>
+                      <button type="button" onClick={() => setReceiptFor(o)} className="btn-ghost px-3"><Download size={16} /> Download</button>
+                    </div>
+                  )}
                   {(next || o.status === "pending" || o.status === "preparing") && (
                     <div className="mt-3 flex gap-2">
                       {next && (
@@ -303,6 +312,13 @@ export function OrdersBoard({ initialShops, initialOrders }: { initialShops: Sho
         </div>
       )}
       <input ref={photoInput} type="file" accept=".png,.jpg,.jpeg,.webp,.gif,.avif" className="hidden" onChange={onPhotoFile} />
+      {receiptFor && (
+        <ReceiptSheet
+          order={orders.find((o) => o.id === receiptFor.id) ?? receiptFor}
+          shop={shops.find((s) => s.id === receiptFor.shopId)}
+          onClose={closeReceipt}
+        />
+      )}
       {cancelling && (
         <Confirm
           title={`Cancel ${cancelling.code}?`}
