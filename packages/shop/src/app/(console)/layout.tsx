@@ -1,5 +1,6 @@
 import { requireShopPage, serverApi, shopUrl } from "../../lib/shop.server";
 import type { Order } from "../../lib/types";
+import { AutoGuide } from "../../components/guides/AutoGuide";
 import { InstallBanner } from "../../components/InstallBanner";
 import { Shell } from "../../components/Shell";
 
@@ -13,6 +14,7 @@ export default async function ConsoleLayout({ children }: { children: React.Reac
     <Shell shopUrl={shopUrl()} initialPending={pending.length}>
       {children}
       <InstallBanner />
+      <AutoGuide />
     </Shell>
   );
 }

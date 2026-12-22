@@ -1,13 +1,15 @@
 "use client";
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
-import { Pencil, Plus, Search, Star, Trash2 } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { CircleHelp, Pencil, Plus, Search, Star, Trash2 } from "lucide-react";
 import { shopApi } from "../lib/api";
 import { blankBundle, toDraft, type BundleDraft } from "../lib/bundle";
 import { rm } from "../lib/format";
 import type { Bundle, Category, Product, Shop } from "../lib/types";
 import { BundleForm } from "./BundleForm";
 import { BundleList } from "./BundleList";
+import { bundlesGuide } from "./guides/bundles";
+import { GuideDialog } from "./guides/GuideDialog";
 import { Img } from "./Img";
 import { ImageField } from "./ImageField";
 import { Confirm, Drawer, Empty, ErrorNote, PageTitle, Toggle } from "./ui";
@@ -27,17 +29,27 @@ type Draft = {
 const blank = (shopId: number): Draft => ({ shopId, categoryId: null, name: "", description: "", price: "", image: null, isAvailable: true, isFeatured: false });
 
 /** Shops, products and the first filter all arrive server-rendered. */
-export function ProductsBoard({ initialShops, initialShopId, initialProducts, initialBundles }: { initialShops: Shop[]; initialShopId: number; initialProducts: Product[]; initialBundles: Bundle[] }) {
+export function ProductsBoard({ initialShops, initialShopId, initialProducts, initialBundles, startBundle }: { initialShops: Shop[]; initialShopId: number; initialProducts: Product[]; initialBundles: Bundle[]; startBundle: boolean }) {
   const [shops] = useState(initialShops);
   const [shopId, setShopId] = useState(initialShopId);
   const [q, setQ] = useState("");
   const [products, setProducts] = useState(initialProducts);
   const [bundles, setBundles] = useState(initialBundles);
-  const [tab, setTab] = useState<"items" | "bundles">("items");
+  const [tab, setTab] = useState<"items" | "bundles">(startBundle ? "bundles" : "items");
+  const [guide, setGuide] = useState(false);
+  const closeGuide = useCallback(() => setGuide(false), []);
   const [error, setError] = useState("");
   const [draft, setDraft] = useState<Draft | null>(null);
-  const [bundleDraft, setBundleDraft] = useState<BundleDraft | null>(null);
+  const [bundleDraft, setBundleDraft] = useState<BundleDraft | null>(() => {
+    const shop = initialShops.find((s) => s.productCount) ?? initialShops[0];
+    return startBundle && shop ? blankBundle(shop.id) : null;
+  });
   const [deleting, setDeleting] = useState<Product | null>(null);
+
+  // Without this a reload would open the form again.
+  useEffect(() => {
+    if (startBundle) window.history.replaceState(null, "", "/products");
+  }, [startBundle]);
 
   const load = (id = shopId) =>
     shopApi<Product[]>(`/products?shopId=${id}`).then(setProducts).catch((e) => setError(e.message));
@@ -106,6 +118,7 @@ export function ProductsBoard({ initialShops, initialShopId, initialProducts, in
         {([["items", "Items"], ["bundles", "Bundles"]] as const).map(([id, label]) => (
           <button key={id} aria-pressed={tab === id} onClick={() => { setTab(id); setError(""); }} className={`shrink-0 rounded-full px-4 py-2 text-sm font-semibold transition ${tab === id ? "bg-ink text-white" : "bg-white text-stone-600 shadow-card hover:text-ink"}`}>{label}</button>
         ))}
+        {tab === "bundles" && <button onClick={() => setGuide(true)} className="ml-auto inline-flex items-center gap-1.5 text-sm font-bold text-brand-600"><CircleHelp size={16} /> How it works</button>}
       </div>
       <div className="mb-5 flex flex-col gap-3 sm:flex-row">
         <div className="relative flex-1">
@@ -163,6 +176,7 @@ export function ProductsBoard({ initialShops, initialShopId, initialProducts, in
           }}
         />
       )}
+      {guide && <GuideDialog guide={bundlesGuide} onClose={closeGuide} onAction={() => { setGuide(false); addBundle(); }} />}
       {bundleDraft && (
         <BundleForm
           draft={bundleDraft}
