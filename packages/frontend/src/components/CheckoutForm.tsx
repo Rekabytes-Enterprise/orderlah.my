@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, Check, Gift, Loader2, Paperclip, QrCode, ShoppingBag, TicketPercent, Truck, User, Utensils, X } from "lucide-react";
-import { loadProfile, saveProfile, useCart } from "../lib/cart";
+import { lineInput, loadProfile, saveProfile, useCart } from "../lib/cart";
 import { api, ApiError, uploadReceipt } from "../lib/api";
 import { rm } from "../lib/format";
 import type { Order, ShopDetail } from "../lib/types";
@@ -170,7 +170,7 @@ export function CheckoutForm({ signedIn, rekaWeb }: { signedIn: boolean; rekaWeb
           pointsToUse,
           voucher: voucher?.code ?? null,
           note,
-          items: cart.lines.map((l) => ({ productId: l.productId, qty: l.qty, note: l.note })),
+          items: cart.lines.map(lineInput),
         },
       });
       saveProfile({ name: name.trim(), phone: phone.trim() });
@@ -405,7 +405,7 @@ export function CheckoutForm({ signedIn, rekaWeb }: { signedIn: boolean; rekaWeb
                 {cart.lines.map((l) => (
                   <li key={l.key} className="flex gap-3">
                     <span className="w-7 font-bold text-brand-600">{l.qty}x</span>
-                    <span className="flex-1">{l.name}{l.note && <span className="block text-xs text-mute">{l.note}</span>}</span>
+                    <span className="flex-1">{l.name}{l.picks.map((p) => <span key={`${p.choiceId}-${p.productId}`} className="block text-xs text-mute">{p.qty * l.qty}x {p.name}</span>)}{l.note && <span className="block text-xs text-mute">{l.note}</span>}</span>
                     <span className="font-semibold">{rm(l.qty * l.price)}</span>
                   </li>
                 ))}

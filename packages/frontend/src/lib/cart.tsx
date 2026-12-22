@@ -1,10 +1,14 @@
 "use client";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError } from "./api";
+import type { BundlePick } from "./types";
 
 export type CartLine = {
   key: string;
-  productId: number;
+  /** Null for a bundle, which has `bundleId` and `picks` instead. */
+  productId: number | null;
+  bundleId: number | null;
+  picks: BundlePick[];
   name: string;
   price: number;
   image: string | null;
@@ -18,7 +22,7 @@ type ServerCart = {
   shopId: number | null;
   shopSlug: string;
   shopName: string;
-  lines: { productId: number; name: string; price: number; image: string | null; qty: number; note: string }[];
+  lines: { productId?: number; bundleId?: number; picks?: BundlePick[]; name: string; price: number; image: string | null; qty: number; note: string }[];
 };
 
 type Ctx = {
@@ -28,6 +32,7 @@ type Ctx = {
   subtotal: number;
   authRequired: boolean;
   add: (shop: { id: number; slug: string; name: string }, line: Omit<CartLine, "key">) => void;
+  replace: (key: string, line: Omit<CartLine, "key">) => void;
   setQty: (key: string, qty: number) => void;
   clear: () => void;
   qtyOf: (productId: number) => number;
@@ -35,7 +40,23 @@ type Ctx = {
 
 const CartContext = createContext<Ctx | null>(null);
 
-const keyOf = (productId: number, note: string) => `${productId}:${note.trim().toLowerCase()}`;
+/** Lines with the same product, picks and note are one line. */
+function keyOf(line: Omit<CartLine, "key">): string {
+  const picks = line.picks.map((p) => `${p.choiceId}.${p.productId}x${p.qty}`).sort().join(",");
+  const what = line.bundleId === null ? `${line.productId}` : `b${line.bundleId}(${picks})`;
+  return `${what}:${line.note.trim().toLowerCase()}`;
+}
+
+/** Joins lines that became the same, keeping the first one's place. */
+function merge(lines: CartLine[]): CartLine[] {
+  const out: CartLine[] = [];
+  for (const l of lines) {
+    const at = out.findIndex((x) => x.key === l.key);
+    if (at < 0) out.push(l);
+    else out[at] = { ...out[at]!, qty: Math.min(50, out[at]!.qty + l.qty) };
+  }
+  return out;
+}
 
 function toCart(s: ServerCart): Cart {
   if (s.shopId == null || s.lines.length === 0) return null;
@@ -43,15 +64,24 @@ function toCart(s: ServerCart): Cart {
     shopId: s.shopId,
     shopSlug: s.shopSlug,
     shopName: s.shopName,
-    lines: s.lines.map((l) => ({ ...l, key: keyOf(l.productId, l.note) })),
+    lines: merge(s.lines.map((l) => {
+      const line = { ...l, productId: l.productId ?? null, bundleId: l.bundleId ?? null, picks: l.picks ?? [] };
+      return { ...line, key: keyOf(line) };
+    })),
   };
+}
+
+/** One basket line the way the cart and order endpoints take it. */
+export function lineInput(l: CartLine) {
+  const what = l.bundleId === null ? { productId: l.productId } : { bundleId: l.bundleId, picks: l.picks.map(({ choiceId, productId, qty }) => ({ choiceId, productId, qty })) };
+  return { ...what, qty: l.qty, note: l.note };
 }
 
 // Sends the whole desired basket; the server validates products and prices.
 function toServer(cart: Cart) {
   return {
     shopId: cart?.shopId ?? 0,
-    items: (cart?.lines ?? []).map((l) => ({ productId: l.productId, qty: l.qty, note: l.note })),
+    items: (cart?.lines ?? []).map(lineInput),
   };
 }
 
@@ -101,13 +131,17 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   const add: Ctx["add"] = useCallback((shop, line) => {
     setCart((current) => {
       const base = current && current.shopId === shop.id ? current : { shopId: shop.id, shopSlug: shop.slug, shopName: shop.name, lines: [] };
-      const key = keyOf(line.productId, line.note);
-      const existing = base.lines.find((l) => l.key === key);
-      const lines = existing
-        ? base.lines.map((l) => (l.key === key ? { ...l, qty: Math.min(50, l.qty + line.qty) } : l))
-        : [...base.lines, { ...line, key }];
-      const next = { ...base, lines };
+      const next = { ...base, lines: merge([...base.lines, { ...line, key: keyOf(line) }]) };
       // Defer the network write out of the state updater.
+      queueMicrotask(() => push(next));
+      return next;
+    });
+  }, [push]);
+
+  const replace: Ctx["replace"] = useCallback((key, line) => {
+    setCart((current) => {
+      if (!current) return current;
+      const next = { ...current, lines: merge(current.lines.map((l) => (l.key === key ? { ...line, key: keyOf(line) } : l))) };
       queueMicrotask(() => push(next));
       return next;
     });
@@ -140,11 +174,12 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       count: lines.reduce((n, l) => n + l.qty, 0),
       subtotal: lines.reduce((n, l) => n + l.qty * l.price, 0),
       add,
+      replace,
       setQty,
       clear,
       qtyOf: (id) => lines.filter((l) => l.productId === id).reduce((n, l) => n + l.qty, 0),
     };
-  }, [cart, ready, authRequired, add, setQty, clear]);
+  }, [cart, ready, authRequired, add, replace, setQty, clear]);
 
   return <CartContext.Provider value={value}>{children}</CartContext.Provider>;
 }

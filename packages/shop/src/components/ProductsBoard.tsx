@@ -3,8 +3,11 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { Pencil, Plus, Search, Star, Trash2 } from "lucide-react";
 import { shopApi } from "../lib/api";
+import { blankBundle, toDraft, type BundleDraft } from "../lib/bundle";
 import { rm } from "../lib/format";
-import type { Category, Product, Shop } from "../lib/types";
+import type { Bundle, Category, Product, Shop } from "../lib/types";
+import { BundleForm } from "./BundleForm";
+import { BundleList } from "./BundleList";
 import { Img } from "./Img";
 import { ImageField } from "./ImageField";
 import { Confirm, Drawer, Empty, ErrorNote, PageTitle, Toggle } from "./ui";
@@ -24,28 +27,39 @@ type Draft = {
 const blank = (shopId: number): Draft => ({ shopId, categoryId: null, name: "", description: "", price: "", image: null, isAvailable: true, isFeatured: false });
 
 /** Shops, products and the first filter all arrive server-rendered. */
-export function ProductsBoard({ initialShops, initialShopId, initialProducts }: { initialShops: Shop[]; initialShopId: number; initialProducts: Product[] }) {
+export function ProductsBoard({ initialShops, initialShopId, initialProducts, initialBundles }: { initialShops: Shop[]; initialShopId: number; initialProducts: Product[]; initialBundles: Bundle[] }) {
   const [shops] = useState(initialShops);
   const [shopId, setShopId] = useState(initialShopId);
   const [q, setQ] = useState("");
   const [products, setProducts] = useState(initialProducts);
+  const [bundles, setBundles] = useState(initialBundles);
+  const [tab, setTab] = useState<"items" | "bundles">("items");
   const [error, setError] = useState("");
   const [draft, setDraft] = useState<Draft | null>(null);
+  const [bundleDraft, setBundleDraft] = useState<BundleDraft | null>(null);
   const [deleting, setDeleting] = useState<Product | null>(null);
 
   const load = (id = shopId) =>
     shopApi<Product[]>(`/products?shopId=${id}`).then(setProducts).catch((e) => setError(e.message));
+  const loadBundles = (id = shopId) =>
+    shopApi<Bundle[]>(`/bundles?shopId=${id}`).then(setBundles).catch((e) => setError(e.message));
 
   const selectShop = (id: number) => {
     setShopId(id);
     setError("");
     load(id);
+    loadBundles(id);
   };
 
   const visible = useMemo(() => {
     const term = q.trim().toLowerCase();
     return products.filter((p) => !term || p.name.toLowerCase().includes(term) || (p.categoryName ?? "").toLowerCase().includes(term));
   }, [products, q]);
+  const visibleBundles = useMemo(() => {
+    const term = q.trim().toLowerCase();
+    return bundles.filter((b) => !term || b.name.toLowerCase().includes(term) || b.choices.some((c) => c.name.toLowerCase().includes(term)));
+  }, [bundles, q]);
+  const addBundle = () => setBundleDraft(blankBundle(shopId || shops[0]!.id));
 
   async function toggle(p: Product, patch: Partial<Pick<Product, "isAvailable" | "isFeatured">>) {
     setProducts((list) => list.map((x) => (x.id === p.id ? { ...x, ...patch } : x)));
@@ -83,13 +97,20 @@ export function ProductsBoard({ initialShops, initialShopId, initialProducts }: 
     <>
       <PageTitle
         title="Products"
-        subtitle={`${products.length} item${products.length === 1 ? "" : "s"} on the menu`}
-        action={<button onClick={() => setDraft(blank(shopId || shops[0]!.id))} className="btn-primary"><Plus size={16} /> Add product</button>}
+        subtitle={`${products.length} item${products.length === 1 ? "" : "s"} and ${bundles.length} bundle${bundles.length === 1 ? "" : "s"} on the menu`}
+        action={tab === "bundles"
+          ? <button onClick={addBundle} className="btn-primary"><Plus size={16} /> Add bundle</button>
+          : <button onClick={() => setDraft(blank(shopId || shops[0]!.id))} className="btn-primary"><Plus size={16} /> Add product</button>}
       />
+      <div className="mb-5 flex gap-2">
+        {([["items", "Items"], ["bundles", "Bundles"]] as const).map(([id, label]) => (
+          <button key={id} aria-pressed={tab === id} onClick={() => { setTab(id); setError(""); }} className={`shrink-0 rounded-full px-4 py-2 text-sm font-semibold transition ${tab === id ? "bg-ink text-white" : "bg-white text-stone-600 shadow-card hover:text-ink"}`}>{label}</button>
+        ))}
+      </div>
       <div className="mb-5 flex flex-col gap-3 sm:flex-row">
         <div className="relative flex-1">
           <Search size={16} className="absolute top-1/2 left-3.5 -translate-y-1/2 text-mute" />
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by name or category" className="input pl-10" />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={tab === "bundles" ? "Search bundles" : "Search by name or category"} className="input pl-10" />
         </div>
         <select value={shopId} onChange={(e) => selectShop(Number(e.target.value))} className="input sm:w-56">
           <option value={0}>All shops</option>
@@ -97,7 +118,9 @@ export function ProductsBoard({ initialShops, initialShopId, initialProducts }: 
         </select>
       </div>
       <ErrorNote message={error} />
-      {visible.length === 0 ? (
+      {tab === "bundles" ? (
+        <BundleList bundles={visibleBundles} searching={!!q.trim()} showShop={shops.length > 1} onChange={setBundles} onError={setError} onReload={() => loadBundles()} onAdd={addBundle} onEdit={(b) => setBundleDraft(toDraft(b))} />
+      ) : visible.length === 0 ? (
         <Empty title="No products found" body={q ? "Try a different search." : "Add your first item with a photo, price and description."} />
       ) : (
         <div className="card divide-y divide-line overflow-hidden">
@@ -137,6 +160,17 @@ export function ProductsBoard({ initialShops, initialShopId, initialProducts }: 
           onSaved={() => {
             setDraft(null);
             load();
+          }}
+        />
+      )}
+      {bundleDraft && (
+        <BundleForm
+          draft={bundleDraft}
+          shops={shops}
+          onClose={() => setBundleDraft(null)}
+          onSaved={() => {
+            setBundleDraft(null);
+            loadBundles();
           }}
         />
       )}

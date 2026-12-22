@@ -130,6 +130,7 @@ export function OrderTracker({ initial, placed }: { initial: Order; placed: bool
                 <span className="w-7 font-bold text-brand-600">{i.qty}x</span>
                 <span className="flex-1">
                   {i.name}
+                  {i.picks.map((p) => <span key={`${p.choiceId}-${p.productId}`} className="block text-xs text-mute">{p.qty * i.qty}x {p.name}</span>)}
                   {i.note && <span className="block text-xs text-mute">{i.note}</span>}
                 </span>
                 <span className="font-semibold">{rm(i.price * i.qty)}</span>

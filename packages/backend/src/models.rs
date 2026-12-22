@@ -73,7 +73,7 @@ pub async fn orders<'e>(
     }
     let ids: Vec<String> = rows.iter().map(|r| r.get::<String, _>("id")).collect();
     let items = sqlx::query(
-        "SELECT id, order_id, product_id, name, image, price, qty, note FROM order_items WHERE order_id = ANY($1) ORDER BY id",
+        "SELECT id, order_id, product_id, bundle_id, name, image, price, qty, note, picks::text AS picks FROM order_items WHERE order_id = ANY($1) ORDER BY id",
     )
     .bind(&ids)
     .fetch_all(executor)
@@ -94,6 +94,9 @@ pub async fn orders<'e>(
                         "price": i.get::<i32, _>("price"),
                         "qty": i.get::<i32, _>("qty"),
                         "note": i.get::<String, _>("note"),
+                        "bundleId": i.get::<Option<i64>, _>("bundle_id"),
+                        "picks": serde_json::from_str::<Value>(&i.get::<String, _>("picks"))
+                            .unwrap_or_else(|_| json!([])),
                     })
                 })
                 .collect();

@@ -32,7 +32,7 @@ pub struct SellerAuth(pub i64);
 const OWNER_SCOPE: &str =
     "($LAST::BIGINT = 0 OR SHOP_COL IN (SELECT id FROM shops WHERE seller_id = $LAST::BIGINT))";
 
-fn scope(column: &str, param: usize) -> String {
+pub(super) fn scope(column: &str, param: usize) -> String {
     OWNER_SCOPE
         .replace("SHOP_COL", column)
         .replace("$LAST", &format!("${param}"))
@@ -76,6 +76,7 @@ pub fn router(state: AppState) -> Router<AppState> {
                 .patch(toggle_product)
                 .delete(delete_product),
         )
+        .nest("/bundles", super::bundle::router())
         .route("/orders", get(list_orders))
         .route("/orders/events", get(super::events::shop_events))
         .route("/orders/{id}", patch(update_order))
@@ -1461,7 +1462,7 @@ fn check_voucher_input(i: &VoucherInput) -> ApiResult<String> {
     Ok(code)
 }
 
-async fn owned_shop(
+pub(super) async fn owned_shop(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     shop_id: i64,
     seller: i64,

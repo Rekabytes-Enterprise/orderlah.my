@@ -213,6 +213,7 @@ export function OrdersBoard({ initialShops, initialOrders }: { initialShops: Sho
                       <span className="w-7 font-extrabold text-brand-600">{i.qty}x</span>
                       <span className="flex-1">
                         <span className="font-semibold">{i.name}</span>
+                        {i.picks.map((p) => <span key={`${p.choiceId}-${p.productId}`} className="mt-0.5 block text-stone-600">{p.qty * i.qty}x {p.name}</span>)}
                         {i.note && <span className="block text-xs font-semibold text-amber-700">{i.note}</span>}
                       </span>
                       <span className="text-mute">{rm(i.price * i.qty)}</span>

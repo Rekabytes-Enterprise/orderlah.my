@@ -15,6 +15,7 @@ use crate::{
     error::{ApiError, ApiResult},
     models::{self, ORDER_SELECT, PRODUCT_SELECT, SHOP_COLUMNS},
     now,
+    routes::bundle,
 };
 
 const MAX_RECEIPT_BYTES: usize = 5 * 1024 * 1024;
@@ -110,6 +111,13 @@ async fn shop_detail(
     .bind(id)
     .fetch_all(&mut *tx)
     .await?;
+    let bundles = sqlx::query(&format!(
+        "{} WHERE b.shop_id = $1 AND b.is_available ORDER BY b.id",
+        bundle::BUNDLE_SELECT
+    ))
+    .bind(id)
+    .fetch_all(&mut *tx)
+    .await?;
     // Vouchers the customer can still use right now: active, in date, uses
     // left. Terms only — no counters or per-customer data leak.
     let vouchers = sqlx::query(
@@ -127,6 +135,7 @@ async fn shop_detail(
     let mut shop = models::shop(&row);
     shop["categories"] = categories.iter().map(models::category).collect();
     shop["products"] = products.iter().map(models::product).collect();
+    shop["bundles"] = bundles.iter().map(bundle::bundle_json).collect();
     shop["vouchers"] = vouchers
         .iter()
         .map(|r| {
@@ -196,10 +205,28 @@ struct OrderInput {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct OrderItemInput {
-    product_id: i64,
+    /// Exactly one of `product_id` and `bundle_id`; `picks` go with a bundle.
+    #[serde(default)]
+    product_id: Option<i64>,
+    #[serde(default)]
+    bundle_id: Option<i64>,
+    #[serde(default)]
+    picks: Vec<bundle::Pick>,
     qty: i32,
     #[serde(default)]
     note: String,
+}
+
+/// One order line with the name and price it is sold at.
+struct PricedLine {
+    product_id: Option<i64>,
+    bundle_id: Option<i64>,
+    name: String,
+    image: Option<String>,
+    price: i32,
+    qty: i32,
+    note: String,
+    picks: String,
 }
 
 fn new_order_id() -> String {
@@ -304,16 +331,17 @@ async fn create_order(
     if input.items.len() > 50 {
         return Err(ApiError::invalid("That is too many lines for one order"));
     }
-    let mut items = Vec::with_capacity(input.items.len());
-    for item in input.items {
+    let mut items = input.items;
+    for item in &mut items {
         if !(1..=50).contains(&item.qty) {
             return Err(ApiError::invalid("Quantity must be between 1 and 50"));
         }
-        items.push((
-            item.product_id,
-            item.qty,
-            models::text(&item.note, "Item note", 200, false)?,
-        ));
+        if item.product_id.is_some() == item.bundle_id.is_some() {
+            return Err(ApiError::invalid(
+                "Each line needs either a product or a bundle",
+            ));
+        }
+        item.note = models::text(&item.note, "Item note", 200, false)?;
     }
     let shop_id = input.shop_id;
     let order_type = input.order_type;
@@ -358,7 +386,7 @@ async fn create_order(
         }
         _ => None,
     };
-    let ids: Vec<i64> = items.iter().map(|i| i.0).collect();
+    let ids: Vec<i64> = items.iter().filter_map(|i| i.product_id).collect();
     let products: HashMap<i64, (String, i32, Option<String>, bool)> = sqlx::query(
         "SELECT id, name, price, image, is_available FROM products WHERE shop_id = $1 AND id = ANY($2)",
     )
@@ -379,16 +407,48 @@ async fn create_order(
         )
     })
     .collect();
-    let mut subtotal: i64 = 0;
-    for (id, qty, _) in &items {
-        let (name, price, _, available) = products
-            .get(id)
-            .ok_or_else(|| ApiError::conflict("An item in your basket is no longer on the menu"))?;
-        if !available {
-            return Err(ApiError::conflict(format!("{name} is sold out")));
-        }
-        subtotal += i64::from(*price) * i64::from(*qty);
+    let bundle_ids: Vec<i64> = items.iter().filter_map(|i| i.bundle_id).collect();
+    let (bundles, menu) = if bundle_ids.is_empty() {
+        Default::default()
+    } else {
+        (
+            bundle::load(&mut tx, shop_id, &bundle_ids).await?,
+            bundle::menu(&mut tx, shop_id).await?,
+        )
+    };
+    let mut lines = Vec::with_capacity(items.len());
+    for item in items {
+        let gone = || ApiError::conflict("An item in your basket is no longer on the menu");
+        let (name, image, price, picks) = if let Some(id) = item.bundle_id {
+            let b = bundles.get(&id).ok_or_else(gone)?;
+            let priced = b.priced(&menu, &item.picks).map_err(ApiError::conflict)?;
+            let picks = serde_json::to_string(&priced.picks).expect("serializable");
+            (b.name.clone(), b.image.clone(), priced.price, picks)
+        } else {
+            let (name, price, image, available) = item
+                .product_id
+                .and_then(|id| products.get(&id))
+                .ok_or_else(gone)?;
+            if !available {
+                return Err(ApiError::conflict(format!("{name} is sold out")));
+            }
+            (name.clone(), image.clone(), *price, "[]".to_owned())
+        };
+        lines.push(PricedLine {
+            product_id: item.product_id,
+            bundle_id: item.bundle_id,
+            name,
+            image,
+            price,
+            qty: item.qty,
+            note: item.note,
+            picks,
+        });
     }
+    let subtotal: i64 = lines
+        .iter()
+        .map(|l| i64::from(l.price) * i64::from(l.qty))
+        .sum();
     let subtotal =
         i32::try_from(subtotal).map_err(|_| ApiError::invalid("Order total is too large"))?;
     let total = subtotal;
@@ -509,18 +569,20 @@ async fn create_order(
         )
         .await?;
     }
-    for (product_id, qty, item_note) in &items {
-        let (pname, price, image, _) = &products[product_id];
+    for line in &lines {
         sqlx::query(
-            "INSERT INTO order_items (order_id, product_id, name, image, price, qty, note) VALUES ($1, $2, $3, $4, $5, $6, $7)",
+            "INSERT INTO order_items (order_id, product_id, bundle_id, name, image, price, qty, note, picks)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb)",
         )
         .bind(&id)
-        .bind(product_id)
-        .bind(pname)
-        .bind(image)
-        .bind(price)
-        .bind(qty)
-        .bind(item_note)
+        .bind(line.product_id)
+        .bind(line.bundle_id)
+        .bind(&line.name)
+        .bind(&line.image)
+        .bind(line.price)
+        .bind(line.qty)
+        .bind(&line.note)
+        .bind(&line.picks)
         .execute(&mut *tx)
         .await?;
     }

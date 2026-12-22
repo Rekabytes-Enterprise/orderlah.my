@@ -1,4 +1,5 @@
 pub mod admin;
+pub mod bundle;
 pub mod cart;
 pub mod events;
 pub mod loyalty;

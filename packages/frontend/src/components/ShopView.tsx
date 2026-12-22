@@ -3,19 +3,22 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, ChevronLeft, Clock, Info, MapPin, Navigation2, Phone, Plus, Search, Share2, Star, TicketPercent, X } from "lucide-react";
-import type { Product, ShopDetail, VoucherOffer } from "../lib/types";
+import type { Bundle, Product, ShopDetail, VoucherOffer } from "../lib/types";
+import { canOrder } from "../lib/bundle";
 import { rm } from "../lib/format";
 import { useCart } from "../lib/cart";
 import { Img } from "./Img";
+import { BundleSheet } from "./BundleSheet";
 import { ProductSheet } from "./ProductSheet";
 import { CartBar } from "./CartBar";
 
-type Section = { id: string; name: string; items: Product[] };
+type Section = { id: string; name: string; items: Product[]; bundles?: Bundle[] };
 
 export function ShopView({ shop, initialItem }: { shop: ShopDetail; initialItem: number | null }) {
   const router = useRouter();
   const { qtyOf } = useCart();
   const [selected, setSelected] = useState<Product | null>(() => shop.products.find((p) => p.id === initialItem) ?? null);
+  const [bundle, setBundle] = useState<Bundle | null>(null);
   const [about, setAbout] = useState(false);
   const [query, setQuery] = useState("");
   const [searching, setSearching] = useState(false);
@@ -25,8 +28,10 @@ export function ShopView({ shop, initialItem }: { shop: ShopDetail; initialItem:
 
   const sections = useMemo<Section[]>(() => {
     const q = query.trim().toLowerCase();
-    const match = (p: Product) => !q || p.name.toLowerCase().includes(q) || p.description.toLowerCase().includes(q);
+    const match = (p: { name: string; description: string }) => !q || p.name.toLowerCase().includes(q) || p.description.toLowerCase().includes(q);
     const list: Section[] = [];
+    const bundles = shop.bundles.filter(match);
+    if (bundles.length) list.push({ id: "bundles", name: "Bundles", items: [], bundles });
     const featured = shop.products.filter((p) => p.isFeatured && p.isAvailable && match(p));
     if (featured.length && !q) list.push({ id: "popular", name: "Popular", items: featured });
     for (const c of shop.categories) {
@@ -202,7 +207,11 @@ export function ShopView({ shop, initialItem }: { shop: ShopDetail; initialItem:
         {sections.map((s) => (
           <section key={s.id} id={s.id} className="pt-6">
             <h2 className="text-lg font-extrabold tracking-tight">{s.name}</h2>
-            {s.id === "popular" ? (
+            {s.bundles ? (
+              <div className="mt-3 grid gap-3 md:grid-cols-2">
+                {s.bundles.map((b) => <BundleCard key={b.id} bundle={b} soldOut={!canOrder(b, shop.products)} onChoose={() => setBundle(b)} />)}
+              </div>
+            ) : s.id === "popular" ? (
               <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
                 {s.items.map((p) => (
                   <button key={p.id} onClick={() => setSelected(p)} className="group overflow-hidden rounded-3xl bg-white text-left shadow-card">
@@ -252,9 +261,26 @@ export function ShopView({ shop, initialItem }: { shop: ShopDetail; initialItem:
       </div>
 
       {selected && <ProductSheet product={selected} shop={shop} onClose={close} />}
+      {bundle && <BundleSheet bundle={bundle} shop={shop} onClose={() => setBundle(null)} />}
       {about && <AboutSheet shop={shop} onClose={() => setAbout(false)} />}
       <CartBar />
     </main>
+  );
+}
+
+function BundleCard({ bundle: b, soldOut, onChoose }: { bundle: Bundle; soldOut: boolean; onChoose: () => void }) {
+  return (
+    <button disabled={soldOut} onClick={onChoose} className="group overflow-hidden rounded-3xl bg-white text-left shadow-card disabled:opacity-55">
+      <Img src={b.image} alt="" className={`aspect-[16/7] w-full ${soldOut ? "grayscale" : ""}`} iconSize={40} />
+      <div className="p-4">
+        <p className="font-bold">{b.name}</p>
+        {b.description && <p className="mt-1 line-clamp-2 text-sm text-mute">{b.description}</p>}
+        <div className="mt-3 flex items-center justify-between">
+          <span className={`font-bold ${soldOut ? "text-mute" : "text-brand-600"}`}>{soldOut ? "Sold out" : `From ${rm(b.price)}`}</span>
+          {!soldOut && <span className="rounded-full bg-brand-500 px-4 py-2 text-sm font-bold text-white">Choose</span>}
+        </div>
+      </div>
+    </button>
   );
 }
 

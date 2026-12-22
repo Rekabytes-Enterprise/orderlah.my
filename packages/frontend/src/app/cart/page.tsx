@@ -1,13 +1,36 @@
 "use client";
 import Link from "next/link";
+import { useState } from "react";
 import { Minus, Plus, ShoppingBag, Trash2 } from "lucide-react";
-import { useCart } from "../../lib/cart";
+import { api } from "../../lib/api";
+import { useCart, type CartLine } from "../../lib/cart";
 import { rm } from "../../lib/format";
+import type { Bundle, ShopDetail } from "../../lib/types";
+import { BundleSheet } from "../../components/BundleSheet";
 import { Img } from "../../components/Img";
 import { PageHeader } from "../../components/PageHeader";
 
 export default function CartPage() {
   const { cart, ready, subtotal, count, setQty, clear } = useCart();
+  const [editing, setEditing] = useState<{ line: CartLine; bundle: Bundle; shop: ShopDetail } | null>(null);
+  const [opening, setOpening] = useState<string | null>(null);
+  const [error, setError] = useState("");
+
+  // The sheet needs the full menu, so it is fetched when it is opened.
+  async function changePicks(line: CartLine) {
+    if (!cart) return;
+    setOpening(line.key);
+    setError("");
+    try {
+      const shop = await api<ShopDetail>(`/v1/shops/${cart.shopSlug}`);
+      const bundle = shop.bundles.find((b) => b.id === line.bundleId);
+      if (bundle) setEditing({ line, bundle, shop });
+      else setError(`${line.name} is no longer on the menu.`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not open the menu.");
+    }
+    setOpening(null);
+  }
 
   if (!ready) return <PageHeader title="Your basket" back="/" />;
 
@@ -38,8 +61,18 @@ export default function CartPage() {
               <div className="min-w-0 flex-1">
                 <div className="flex justify-between gap-2">
                   <p className="font-bold">{line.name}</p>
-                  <p className="font-bold">{rm(line.price * line.qty)}</p>
+                  <p className="shrink-0 font-bold">{rm(line.price * line.qty)}</p>
                 </div>
+                {line.picks.length > 0 && (
+                  <ul className="mt-1 space-y-0.5 text-sm text-mute">
+                    {line.picks.map((p) => (
+                      <li key={`${p.choiceId}-${p.productId}`} className="flex justify-between gap-2">
+                        <span>{p.qty > 1 ? `${p.qty}x ` : ""}{p.name}</span>
+                        {p.extra > 0 && <span className="shrink-0">+{rm(p.extra)}</span>}
+                      </li>
+                    ))}
+                  </ul>
+                )}
                 {line.note && <p className="mt-0.5 line-clamp-2 text-sm text-mute">{line.note}</p>}
                 <div className="mt-2 flex items-center gap-1">
                   <button onClick={() => setQty(line.key, line.qty - 1)} aria-label={line.qty === 1 ? "Remove" : "Fewer"} className="grid h-8 w-8 place-items-center rounded-full border border-line hover:bg-stone-50">
@@ -49,11 +82,16 @@ export default function CartPage() {
                   <button onClick={() => setQty(line.key, line.qty + 1)} aria-label="More" className="grid h-8 w-8 place-items-center rounded-full border border-line hover:bg-stone-50">
                     <Plus size={14} />
                   </button>
+                  {line.bundleId !== null && (
+                    <button onClick={() => changePicks(line)} disabled={opening !== null} className="ml-auto text-sm font-bold text-brand-600 disabled:opacity-50">{opening === line.key ? "Opening…" : "Change picks"}</button>
+                  )}
                 </div>
               </div>
             </div>
           ))}
         </div>
+
+        {error && <p role="alert" className="mt-3 rounded-2xl bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-700">{error}</p>}
 
         <div className="mt-3 flex items-center justify-between px-1">
           <Link href={`/shop/${cart.shopSlug}`} className="inline-flex items-center gap-1 text-sm font-bold text-brand-600">
@@ -80,6 +118,7 @@ export default function CartPage() {
           <Link href="/checkout" className="btn-primary flex-1">Go to checkout</Link>
         </div>
       </div>
+      {editing && <BundleSheet bundle={editing.bundle} shop={editing.shop} line={editing.line} onClose={() => setEditing(null)} />}
     </>
   );
 }

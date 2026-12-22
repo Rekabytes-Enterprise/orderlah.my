@@ -1,0 +1,532 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bundles mockup · orderlah.my</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap">
+<script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+<script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+
+<!-- Theme shared by both apps, copied from packages/{frontend,shop}/src/app/globals.css -->
+<style type="text/tailwindcss" id="theme">
+@import "tailwindcss";
+@theme {
+  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --color-brand-50: #fff4ed; --color-brand-100: #ffe6d5; --color-brand-200: #fecaaa;
+  --color-brand-500: #f9622b; --color-brand-600: #ea4b12; --color-brand-700: #c2390d;
+  --color-ink: #1d1a17; --color-mute: #78716c; --color-line: #ece8e4; --color-canvas: #f6f4f2;
+  --shadow-card: 0 1px 2px rgb(28 25 23 / 0.04), 0 4px 16px rgb(28 25 23 / 0.06);
+  --shadow-float: 0 8px 30px rgb(28 25 23 / 0.18);
+  --animate-fade: fade 200ms ease-out;
+  --animate-sheet: sheet 260ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  --animate-drawer: drawer 260ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  --animate-pop: pop 260ms cubic-bezier(0.2, 0.8, 0.2, 1.2);
+}
+@keyframes fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes sheet { from { transform: translateY(24px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes drawer { from { transform: translateX(32px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes pop { 0% { transform: scale(0.9); opacity: 0; } 100% { transform: none; opacity: 1; } }
+body { @apply bg-canvas text-ink antialiased font-sans; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--color-brand-500); outline-offset: 2px; }
+.no-scrollbar::-webkit-scrollbar { display: none; }
+.no-scrollbar { scrollbar-width: none; }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+</style>
+<template id="customer-css">
+html { -webkit-tap-highlight-color: transparent; }
+body { background: #faf8f6; }
+@theme { --color-canvas: #faf8f6; }
+@layer components {
+.input { @apply w-full rounded-xl border border-line bg-white px-4 py-3 text-[15px] outline-none transition placeholder:text-stone-400 focus:border-brand-500 focus:ring-4 focus:ring-brand-500/10; }
+.btn-primary { @apply inline-flex items-center justify-center gap-2 rounded-2xl bg-brand-500 px-5 py-3.5 font-semibold text-white shadow-[0_6px_20px_-6px_rgb(249_98_43/0.6)] transition hover:bg-brand-600 active:scale-[0.98] disabled:cursor-not-allowed disabled:bg-stone-300 disabled:shadow-none; }
+}
+</template>
+<template id="seller-css">
+@utility btn { @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50; }
+@layer components {
+.input { @apply w-full rounded-xl border border-line bg-white px-3.5 py-2.5 text-sm outline-none transition placeholder:text-stone-400 focus:border-brand-500 focus:ring-4 focus:ring-brand-500/10; }
+.label { @apply mb-1.5 block text-[13px] font-semibold text-stone-700; }
+.btn-primary { @apply btn bg-brand-500 text-white hover:bg-brand-600; }
+.btn-dark { @apply btn bg-ink text-white hover:bg-stone-800; }
+.btn-ghost { @apply btn border border-line bg-white text-ink hover:bg-stone-50; }
+.card { @apply rounded-2xl border border-line bg-white shadow-card; }
+}
+</template>
+</head>
+<body>
+<div id="stage"></div>
+
+<script type="module">
+import { html, render, useState, useEffect, useRef } from "https://unpkg.com/htm@3.1.1/preact/standalone.module.js";
+
+/* ------------------------------------------------------------ helpers */
+const rm = (sen) => "RM " + (sen / 100).toLocaleString("en-MY", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const toSen = (text) => (/^\d+(\.\d{0,2})?$/.test(String(text).trim()) ? Math.round(Number(text) * 100) : NaN);
+const digits = (text) => text.replace(/[^\d.]/g, "");
+let uid = 100;
+const nextId = () => ++uid;
+
+function Icon({ n, size = 18, sw = 2, class: cls = "" }) {
+  const node = window.lucide?.icons?.[n];
+  if (!node) return null;
+  const kids = node[0] === "svg" ? node[2] : node;
+  return html`<svg width=${size} height=${size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width=${sw} stroke-linecap="round" stroke-linejoin="round" class=${"shrink-0 " + cls} aria-hidden="true">${kids.map(([Tag, attrs]) => html`<${Tag} ...${attrs} />`)}</svg>`;
+}
+/** The apps' own placeholder for an item without a photo. */
+function Img({ src, class: cls = "", iconSize = 28 }) {
+  if (src) return html`<img src=${src} alt="" class=${"object-cover " + cls} />`;
+  return html`<div class=${"flex items-center justify-center bg-gradient-to-br from-brand-50 to-stone-100 text-brand-200 " + cls}><${Icon} n="Coffee" size=${iconSize} sw=${1.5} /></div>`;
+}
+function Logo({ suffix }) {
+  return html`<span class="inline-flex items-center gap-2">
+    <span class="grid h-8 w-8 place-items-center rounded-xl bg-brand-500 text-white shadow-[0_4px_12px_-4px_rgb(249_98_43/0.7)]"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 8h11v5a5 5 0 0 1-5 5h-1a5 5 0 0 1-5-5V8Z" /><path d="M16 9.5h1.5a2.5 2.5 0 0 1 0 5H16" /><path d="M8.5 3.5c0 1 .8 1.3.8 2.3M12 3.5c0 1 .8 1.3.8 2.3" /></svg></span>
+    <span class="text-lg font-extrabold tracking-tight text-ink">orderlah<span class="text-brand-500">.my</span>${suffix && html`<span class="ml-1.5 rounded-md bg-brand-50 px-1.5 py-0.5 align-middle text-[11px] font-bold tracking-wide text-brand-600 uppercase">${suffix}</span>`}</span>
+  </span>`;
+}
+
+/* ------------------------------------------------------------ sample data (prices in sen) */
+const CATS = ["Mains", "Drinks", "Sides"];
+const store = {
+  products: [
+    [1, "Nasi Lemak Ayam", 1260, "Mains", "Coconut rice, fried chicken, sambal, egg and peanuts."],
+    [2, "Mee Goreng Mamak", 1050, "Mains", "Wok-fried yellow noodles with tofu, egg and lime."],
+    [3, "Chicken Chop", 1690, "Mains", "Crispy chicken, black pepper sauce, fries and slaw."],
+    [4, "Kopi O Ais", 350, "Drinks", "Iced black coffee, kopitiam style."],
+    [5, "Teh Tarik", 380, "Drinks", "Pulled milk tea, hot and frothy."],
+    [6, "Milo Dinosaur", 650, "Drinks", "Iced Milo with a heap of Milo powder."],
+    [7, "Iced Spanish Latte", 1190, "Drinks", "Double shot, condensed milk, fresh milk."],
+    [8, "Telur Mata", 150, "Sides", "Sunny side up."],
+    [9, "Curry Puff", 250, "Sides", "Potato and chicken, fried to order."],
+    [10, "Roti Bakar", 400, "Sides", "Charcoal toast, kaya and butter."],
+    [11, "Fries", 690, "Sides", "Shoestring fries with chilli mayo."],
+  ].map(([id, name, price, cat, description]) => ({ id, name, price, cat, description, image: null, isAvailable: true })),
+  bundles: [
+    { id: 1, name: "Lepak Set", description: "One main, any drink, and add-ons if you're still hungry.", price: 1590, image: null, isAvailable: true, groups: [
+      { id: 11, name: "Choose your main", mode: "pick", items: { 1: 0, 2: 0, 3: 400 }, cats: ["Mains"], cover: 1300, max: 1, required: true },
+      { id: 12, name: "Any drink", mode: "any", items: {}, cats: ["Drinks"], capped: true, cover: 650, max: 1, required: true },
+      { id: 13, name: "Add-ons", mode: "pick", items: { 8: 150, 9: 200 }, cats: ["Sides"], cover: 0, max: 2, required: false },
+    ] },
+    { id: 2, name: "Mix and match 3 sides", description: "Pick any three. Same one three times is fine.", price: 990, image: null, isAvailable: true, groups: [
+      { id: 21, name: "Pick your sides", mode: "any", items: {}, cats: ["Sides"], capped: true, cover: 400, max: 3, required: true },
+    ] },
+  ],
+  cart: [],
+  orders: [],
+};
+let repaint = () => {};
+const change = (fn) => { fn(store); repaint(); };
+
+/* ------------------------------------------------------------ bundle rules */
+const options = (g) => g.mode === "pick"
+  ? store.products.filter((p) => p.id in g.items).map((p) => ({ p, extra: g.items[p.id] }))
+  : store.products.filter((p) => g.cats.includes(p.cat)).map((p) => ({ p, extra: g.capped ? Math.max(0, p.price - g.cover) : 0 }));
+const picked = (picks, g) => Object.values(picks[g.id] ?? {}).reduce((a, b) => a + b, 0);
+const canOrder = (b) => b.isAvailable && b.groups.every((g) => !g.required || options(g).some((o) => o.p.isAvailable));
+function priceUp(b, picks) {
+  let total = b.price, menu = 0;
+  const detail = [];
+  for (const g of b.groups) for (const { p, extra } of options(g)) {
+    const q = picks[g.id]?.[p.id] ?? 0;
+    if (!q) continue;
+    total += extra * q; menu += p.price * q;
+    detail.push({ qty: q, name: p.name, extra: extra * q });
+  }
+  return { total, saving: menu - total, detail };
+}
+const pickRule = (g) => (g.required ? `Pick ${g.max}` : `Pick up to ${g.max}`);
+
+/* ------------------------------------------------------------ customer app */
+const Round = ({ n, label, onClick, disabled }) => html`<button type="button" onClick=${onClick} disabled=${disabled} aria-label=${label} class="grid h-9 w-9 shrink-0 place-items-center rounded-full border border-line bg-white hover:bg-stone-50 disabled:opacity-35"><${Icon} n=${n} size=${15} sw=${2.6} /></button>`;
+
+function CustomerApp({ win }) {
+  const [page, setPage] = useState("shop");
+  const [open, setOpen] = useState(null);
+  const [sent, setSent] = useState(null);
+  const go = (to) => { setPage(to); win.scrollTo(0, 0); };
+  const count = store.cart.reduce((a, l) => a + l.qty, 0);
+  const subtotal = store.cart.reduce((a, l) => a + l.price * l.qty, 0);
+
+  function place() {
+    const code = "CF-" + (1042 + store.orders.length + 1);
+    change((s) => { s.orders.unshift({ id: nextId(), code, status: "pending", paid: false, items: s.cart, total: subtotal }); s.cart = []; });
+    setSent(code);
+    go("shop");
+  }
+  const edit = (line) => setOpen({ bundle: store.bundles.find((b) => b.id === line.bundleId), line });
+
+  return html`
+    ${page === "shop"
+      ? html`<${ShopPage} win=${win} onBundle=${(bundle) => setOpen({ bundle })} onProduct=${(product) => setOpen({ product })} count=${count} subtotal=${subtotal} onCart=${() => go("cart")} />`
+      : html`<${CartPage} count=${count} subtotal=${subtotal} onBack=${() => go("shop")} onEdit=${edit} onPlace=${place} />`}
+    ${open?.bundle && html`<${BundleSheet} key=${open.line?.key ?? "b" + open.bundle.id} bundle=${open.bundle} line=${open.line} onClose=${() => setOpen(null)} />`}
+    ${open?.product && html`<${ProductSheet} product=${open.product} onClose=${() => setOpen(null)} />`}
+    ${sent && html`<div class="fixed inset-0 z-50 flex items-end justify-center bg-black/45 animate-fade md:items-center" onClick=${() => setSent(null)}>
+      <div role="dialog" aria-label="Order sent" class="w-full max-w-lg rounded-t-[28px] bg-white p-6 pb-8 text-center animate-sheet md:rounded-[28px]" onClick=${(e) => e.stopPropagation()}>
+        <span class="mx-auto grid h-16 w-16 place-items-center rounded-full bg-emerald-50 text-emerald-600"><${Icon} n="Check" size=${30} sw=${2.6} /></span>
+        <h3 class="mt-4 text-xl font-extrabold">Order ${sent} sent</h3>
+        <p class="mt-1 text-sm text-mute">It's now on the seller's Orders page, with every pick listed.</p>
+        <button class="btn-primary mt-6 w-full" onClick=${() => setSent(null)}>Back to menu</button>
+      </div></div>`}`;
+}
+
+function ShopPage({ win, onBundle, onProduct, count, subtotal, onCart }) {
+  const [tab, setTab] = useState("Bundles");
+  const live = store.bundles.filter((b) => b.isAvailable);
+  const sections = [...(live.length ? ["Bundles"] : []), ...CATS];
+  const active = sections.includes(tab) ? tab : sections[0];
+  const jump = (s) => { setTab(s); const el = win.document.getElementById("s-" + s); if (el) win.scrollTo({ top: el.offsetTop - 60, behavior: "smooth" }); };
+  return html`<main class="mx-auto max-w-6xl pb-32 md:px-6">
+    <div class="relative h-56 md:mt-6 md:h-72 md:overflow-hidden md:rounded-[28px]">
+      <${Img} class="h-full w-full" iconSize=${48} />
+      <div class="absolute inset-0 bg-gradient-to-b from-black/40 via-transparent to-black/10"></div>
+      <div class="absolute inset-x-0 top-0 flex justify-between p-4">
+        ${[["ChevronLeft", 22], ["Search", 18]].map(([n, size]) => html`<span class="grid h-10 w-10 place-items-center rounded-full bg-white/95 shadow-card"><${Icon} n=${n} size=${size} /></span>`)}
+      </div>
+    </div>
+    <section class="relative z-10 -mt-10 px-4 md:-mt-16 md:px-8"><div class="rounded-3xl bg-white p-5 shadow-card">
+      <div class="flex items-start gap-4"><${Img} class="-mt-12 h-20 w-20 shrink-0 rounded-3xl border-4 border-white shadow-card" />
+        <div class="min-w-0 flex-1"><h1 class="text-[22px] leading-tight font-extrabold tracking-tight md:text-3xl">Kopi Lah</h1><p class="mt-0.5 text-sm text-mute">Kopitiam classics, all day</p></div></div>
+      <div class="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
+        <span class="inline-flex items-center gap-1 font-bold"><${Icon} n="Star" size=${15} class="fill-amber-400 text-amber-400" /> 4.8</span>
+        <span class="inline-flex items-center gap-1 text-mute"><${Icon} n="Clock" size=${15} /> Ready in ~15 min</span>
+        <span class="rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-bold text-emerald-700">Open now</span>
+      </div></div></section>
+    <div class="sticky top-0 z-20 mt-4 border-b border-line bg-canvas/90 backdrop-blur-xl"><div class="no-scrollbar flex gap-2 overflow-x-auto px-4 py-3 md:px-0">
+      ${sections.map((s) => html`<button key=${s} onClick=${() => jump(s)} class=${"shrink-0 rounded-full px-4 py-2 text-sm font-semibold transition " + (active === s ? "bg-ink text-white" : "bg-white text-ink shadow-card hover:bg-stone-50")}>${s}</button>`)}
+    </div></div>
+    <div class="px-4 md:px-0">
+      ${live.length > 0 && html`<section id="s-Bundles" class="pt-6"><h2 class="text-lg font-extrabold tracking-tight">Bundles</h2>
+        <div class="mt-3 grid gap-3 md:grid-cols-2">${live.map((b) => { const ok = canOrder(b); return html`
+          <button key=${b.id} disabled=${!ok} onClick=${() => onBundle(b)} class="group overflow-hidden rounded-3xl bg-white text-left shadow-card disabled:opacity-55">
+            <${Img} src=${b.image} class="aspect-[16/7] w-full" iconSize=${40} />
+            <div class="p-4">
+              <p class="font-bold">${b.name}</p>
+              <p class="mt-1 line-clamp-2 text-sm text-mute">${b.description}</p>
+              <div class="mt-3 flex items-center justify-between"><span class="font-bold text-brand-600">${ok ? "From " + rm(b.price) : "Sold out"}</span>
+              ${ok && html`<span class="rounded-full bg-brand-500 px-4 py-2 text-sm font-bold text-white">Choose</span>`}</div>
+            </div>
+          </button>`; })}</div></section>`}
+      ${CATS.map((c) => html`<section key=${c} id=${"s-" + c} class="pt-6"><h2 class="text-lg font-extrabold tracking-tight">${c}</h2>
+        <div class="mt-2 grid gap-x-8 md:grid-cols-2">${store.products.filter((p) => p.cat === c).map((p) => html`
+          <button key=${p.id} disabled=${!p.isAvailable} onClick=${() => onProduct(p)} class="flex w-full gap-4 border-b border-line py-4 text-left last:border-0 disabled:opacity-55">
+            <div class="min-w-0 flex-1"><p class="font-bold">${p.name}</p><p class="mt-1 line-clamp-2 text-sm text-mute">${p.description}</p><p class="mt-2 font-bold">${p.isAvailable ? rm(p.price) : html`<span class="text-mute">Sold out</span>`}</p></div>
+            <div class="relative shrink-0"><${Img} class="h-24 w-24 rounded-2xl" />${p.isAvailable && html`<span class="absolute -right-1.5 -bottom-1.5 grid h-9 w-9 place-items-center rounded-full border-4 border-canvas bg-brand-500 text-white"><${Icon} n="Plus" size=${16} sw=${2.8} /></span>`}</div>
+          </button>`)}</div></section>`)}
+    </div>
+    ${count > 0 && html`<div class="fixed inset-x-0 bottom-0 z-40 px-4 pt-2 pb-4 md:pb-6"><button onClick=${onCart} class="mx-auto flex w-full max-w-lg items-center gap-3 rounded-2xl bg-brand-500 px-4 py-3.5 text-left text-white shadow-float transition hover:bg-brand-600 active:scale-[0.99] animate-sheet">
+      <span class="relative grid h-10 w-10 place-items-center rounded-xl bg-white/20"><${Icon} n="ShoppingBag" size=${20} /><span class="absolute -top-1.5 -right-1.5 grid h-5 min-w-5 place-items-center rounded-full bg-white px-1 text-[11px] font-extrabold text-brand-600">${count}</span></span>
+      <span class="min-w-0 flex-1"><span class="block text-[15px] font-extrabold">View basket</span><span class="block truncate text-xs text-white/85">Kopi Lah</span></span>
+      <span class="text-lg font-extrabold">${rm(subtotal)}</span></button></div>`}
+  </main>`;
+}
+
+function QtyBox({ qty, setQty }) {
+  return html`<div class="flex items-center gap-1 rounded-2xl bg-stone-100 p-1">
+    <button onClick=${() => setQty(Math.max(1, qty - 1))} disabled=${qty <= 1} aria-label="Fewer" class="grid h-10 w-10 place-items-center rounded-xl bg-white shadow-sm disabled:opacity-40"><${Icon} n="Minus" size=${17} /></button>
+    <span class="w-8 text-center font-extrabold">${qty}</span>
+    <button onClick=${() => setQty(Math.min(50, qty + 1))} aria-label="More" class="grid h-10 w-10 place-items-center rounded-xl bg-white shadow-sm"><${Icon} n="Plus" size=${17} /></button></div>`;
+}
+const Note = ({ note, setNote }) => html`<label class="mt-6 block"><span class="flex items-baseline justify-between"><span class="font-bold">Note to the cafe</span><span class="text-xs text-mute">Optional</span></span>
+  <textarea value=${note} onInput=${(e) => setNote(e.target.value.slice(0, 200))} rows="2" placeholder="e.g. Oat milk, less sugar, extra hot" class="input mt-2 resize-none"></textarea></label>`;
+const Sheet = ({ label, onClose, children }) => html`<div class="fixed inset-0 z-50 flex items-end justify-center bg-black/45 animate-fade md:items-center" onClick=${onClose}>
+  <div role="dialog" aria-label=${label} class="relative flex max-h-[92dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-[28px] bg-white animate-sheet md:rounded-[28px]" onClick=${(e) => e.stopPropagation()}>
+    <button onClick=${onClose} aria-label="Close" class="absolute top-4 right-4 z-10 grid h-10 w-10 place-items-center rounded-full bg-white/95 shadow-card"><${Icon} n="X" size=${20} /></button>${children}</div></div>`;
+
+function ProductSheet({ product: p, onClose }) {
+  const [qty, setQty] = useState(1), [note, setNote] = useState("");
+  const add = () => { change((s) => s.cart.push({ key: nextId(), name: p.name, price: p.price, qty, note: note.trim(), detail: [] })); onClose(); };
+  return html`<${Sheet} label=${p.name} onClose=${onClose}>
+    <${Img} class="aspect-[16/11] w-full shrink-0" iconSize=${56} />
+    <div class="overflow-y-auto px-6 pt-5 pb-4"><div class="flex items-start justify-between gap-4"><h3 class="text-2xl leading-tight font-extrabold tracking-tight">${p.name}</h3><span class="shrink-0 text-xl font-extrabold">${rm(p.price)}</span></div>
+      <p class="mt-2 leading-relaxed text-stone-600">${p.description}</p><${Note} note=${note} setNote=${setNote} /></div>
+    <div class="flex shrink-0 items-center gap-3 border-t border-line px-6 py-4"><${QtyBox} qty=${qty} setQty=${setQty} /><button onClick=${add} class="btn-primary flex-1 justify-between! px-5"><span>Add</span><span>${rm(p.price * qty)}</span></button></div>
+  <//>`;
+}
+
+function BundleSheet({ bundle: b, line, onClose }) {
+  const [picks, setPicks] = useState(() => line ? JSON.parse(JSON.stringify(line.picks)) : {});
+  const [qty, setQty] = useState(line?.qty ?? 1);
+  const [note, setNote] = useState(line?.note ?? "");
+  const [tried, setTried] = useState(false);
+  const scroller = useRef(null);
+  const { total, saving, detail } = priceUp(b, picks);
+  const missing = b.groups.filter((g) => g.required && picked(picks, g) < g.max);
+  const left = missing.reduce((a, g) => a + g.max - picked(picks, g), 0);
+
+  const set = (g, id, q) => setPicks((all) => { const mine = { ...(all[g.id] ?? {}) }; if (q > 0) mine[id] = q; else delete mine[id]; return { ...all, [g.id]: mine }; });
+  const single = (g, id) => setPicks((all) => ({ ...all, [g.id]: all[g.id]?.[id] && !g.required ? {} : { [id]: 1 } }));
+
+  function submit() {
+    if (missing.length) {
+      setTried(true);
+      scroller.current?.querySelector(`[data-group="${missing[0].id}"]`)?.scrollIntoView({ block: "start", behavior: "smooth" });
+      return;
+    }
+    const next = { key: line?.key ?? nextId(), bundleId: b.id, name: b.name, image: b.image, price: total, qty, note: note.trim(), picks, detail };
+    change((s) => { if (line) s.cart = s.cart.map((l) => (l.key === line.key ? next : l)); else s.cart.push(next); });
+    onClose();
+  }
+
+  return html`<${Sheet} label=${b.name} onClose=${onClose}>
+    <div ref=${scroller} class="overflow-y-auto pb-5">
+      <${Img} src=${b.image} class="aspect-[16/8] w-full" iconSize=${56} />
+      <div class="px-6 pt-5">
+        <div class="flex items-start justify-between gap-4"><h3 class="text-2xl leading-tight font-extrabold tracking-tight">${b.name}</h3><span class="shrink-0 text-xl font-extrabold">${rm(b.price)}</span></div>
+        ${b.description && html`<p class="mt-2 leading-relaxed text-stone-600">${b.description}</p>`}
+        ${b.groups.map((g) => { const n = picked(picks, g), full = n >= g.max, bad = tried && missing.includes(g); return html`
+          <section key=${g.id} data-group=${g.id} class="scroll-mt-4 pt-6">
+            <div class="flex items-center justify-between gap-3"><h4 class="font-bold">${g.name}</h4>
+              <span class=${"shrink-0 rounded-full px-2.5 py-1 text-[11px] font-bold " + (g.required ? (full ? "bg-emerald-100 text-emerald-800" : bad ? "bg-rose-100 text-rose-700" : "bg-brand-50 text-brand-700") : "bg-stone-100 text-stone-600")}>${g.required ? (full ? "Done" : g.max === 1 ? "Required" : `${n} of ${g.max}`) : "Optional"}</span></div>
+            <p class=${"mt-0.5 text-sm " + (bad ? "font-semibold text-rose-700" : "text-mute")}>${bad ? `Pick ${g.max - n} more to continue` : pickRule(g) + (g.max > 1 ? ". Repeats are fine" : "")}</p>
+            <div class="mt-2 divide-y divide-line rounded-2xl border border-line">${options(g).map(({ p, extra }) => {
+              const q = picks[g.id]?.[p.id] ?? 0;
+              const info = html`<${Img} class="h-12 w-12 shrink-0 rounded-xl" iconSize=${18} /><span class="min-w-0 flex-1"><span class="block font-semibold">${p.name}</span><span class=${"block text-sm " + (extra && p.isAvailable ? "font-semibold text-brand-600" : "text-mute")}>${!p.isAvailable ? "Sold out" : extra ? "+" + rm(extra) : "Included"}</span></span>`;
+              return g.max === 1
+                ? html`<button key=${p.id} disabled=${!p.isAvailable} aria-pressed=${!!q} onClick=${() => single(g, p.id)} class="flex w-full items-center gap-3 p-3 text-left disabled:opacity-50">${info}<span class=${"grid h-6 w-6 shrink-0 place-items-center rounded-full border-2 " + (q ? "border-brand-500 bg-brand-500 text-white" : "border-stone-300")}>${q ? html`<${Icon} n="Check" size=${14} sw=${3.2} />` : null}</span></button>`
+                : html`<div key=${p.id} class=${"flex items-center gap-3 p-3 " + (p.isAvailable ? "" : "opacity-50")}>${info}${q > 0 && html`<${Round} n="Minus" label=${"Fewer " + p.name} onClick=${() => set(g, p.id, q - 1)} /><span class="w-4 text-center font-bold">${q}</span>`}<${Round} n="Plus" label=${"Add " + p.name} disabled=${full || !p.isAvailable} onClick=${() => set(g, p.id, q + 1)} /></div>`;
+            })}</div>
+          </section>`; })}
+        <${Note} note=${note} setNote=${setNote} />
+      </div>
+    </div>
+    <div class="shrink-0 border-t border-line px-6 py-4">
+      ${!missing.length && saving > 0 && html`<p class="mb-3 text-center text-sm font-bold text-emerald-700">You save ${rm(saving)} compared with buying separately</p>`}
+      <div class="flex items-center gap-3"><${QtyBox} qty=${qty} setQty=${setQty} />
+        <button onClick=${submit} class=${"btn-primary min-w-0 flex-1 px-4! whitespace-nowrap " + (left ? "" : "justify-between!")}>${left ? `Pick ${left} more` : html`<span>${line ? "Update" : "Add"}</span><span>${rm(total * qty)}</span>`}</button></div>
+    </div>
+  <//>`;
+}
+
+function CartPage({ count, subtotal, onBack, onEdit, onPlace }) {
+  const setQty = (key, q) => change((s) => { s.cart = q < 1 ? s.cart.filter((l) => l.key !== key) : s.cart.map((l) => (l.key === key ? { ...l, qty: q } : l)); });
+  return html`<header class="sticky top-0 z-20 border-b border-line bg-white/90 backdrop-blur-xl"><div class="mx-auto flex h-14 max-w-2xl items-center gap-2 px-3">
+      <button onClick=${onBack} aria-label="Back" class="grid h-10 w-10 place-items-center rounded-full hover:bg-stone-100"><${Icon} n="ChevronLeft" size=${22} /></button>
+      <div class="min-w-0"><h1 class="truncate text-[17px] leading-tight font-extrabold">Your basket</h1>${count > 0 && html`<p class="truncate text-xs text-mute">Kopi Lah</p>`}</div></div></header>
+    ${!count ? html`<main class="mx-auto flex max-w-md flex-col items-center px-6 pt-20 text-center"><span class="grid h-24 w-24 place-items-center rounded-full bg-brand-50 text-brand-500"><${Icon} n="ShoppingBag" size=${40} sw=${1.6} /></span><h2 class="mt-6 text-xl font-extrabold">Your basket is empty</h2><p class="mt-2 text-mute">Add a bundle or something from the menu.</p><button onClick=${onBack} class="btn-primary mt-8 px-8">Back to menu</button></main>`
+    : html`<main class="mx-auto max-w-2xl px-4 pt-4 pb-40">
+      <div class="rounded-3xl bg-white p-2 shadow-card">${store.cart.map((l) => html`<div key=${l.key} class="flex gap-3 border-b border-line p-3 last:border-0">
+        <${Img} src=${l.image} class="h-16 w-16 shrink-0 rounded-2xl" iconSize=${20} />
+        <div class="min-w-0 flex-1"><div class="flex justify-between gap-2"><p class="font-bold">${l.name}</p><p class="shrink-0 font-bold">${rm(l.price * l.qty)}</p></div>
+          ${l.detail.length > 0 && html`<ul class="mt-1 space-y-0.5 text-sm text-mute">${l.detail.map((d) => html`<li class="flex justify-between gap-2"><span>${d.qty > 1 ? d.qty + "x " : ""}${d.name}</span>${d.extra > 0 && html`<span class="shrink-0">+${rm(d.extra)}</span>`}</li>`)}</ul>`}
+          ${l.note && html`<p class="mt-0.5 line-clamp-2 text-sm text-mute">${l.note}</p>`}
+          <div class="mt-2 flex items-center gap-1">
+            <button onClick=${() => setQty(l.key, l.qty - 1)} aria-label=${l.qty === 1 ? "Remove" : "Fewer"} class="grid h-8 w-8 place-items-center rounded-full border border-line hover:bg-stone-50"><${Icon} n=${l.qty === 1 ? "Trash2" : "Minus"} size=${14} class=${l.qty === 1 ? "text-rose-500" : ""} /></button>
+            <span class="w-8 text-center font-bold">${l.qty}</span>
+            <button onClick=${() => setQty(l.key, l.qty + 1)} aria-label="More" class="grid h-8 w-8 place-items-center rounded-full border border-line hover:bg-stone-50"><${Icon} n="Plus" size=${14} /></button>
+            ${store.bundles.some((b) => b.id === l.bundleId) && html`<button onClick=${() => onEdit(l)} class="ml-auto text-sm font-bold text-brand-600">Change picks</button>`}
+          </div></div></div>`)}</div>
+      <div class="mt-3 px-1"><button onClick=${onBack} class="inline-flex items-center gap-1 text-sm font-bold text-brand-600"><${Icon} n="Plus" size=${15} /> Add more items</button></div>
+      <div class="mt-6 rounded-3xl bg-white p-5 shadow-card"><h2 class="font-extrabold">Summary</h2><dl class="mt-3 space-y-2 text-sm">
+        <div class="flex justify-between"><dt class="text-mute">Subtotal (${count} ${count === 1 ? "item" : "items"})</dt><dd class="font-semibold">${rm(subtotal)}</dd></div>
+        <div class="flex justify-between"><dt class="text-mute">Service fee</dt><dd class="font-semibold text-emerald-600">Free</dd></div>
+        <div class="flex justify-between border-t border-dashed border-line pt-3 text-base"><dt class="font-extrabold">Total</dt><dd class="font-extrabold">${rm(subtotal)}</dd></div></dl></div>
+    </main>
+    <div class="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-white/95 backdrop-blur-xl"><div class="mx-auto flex max-w-2xl items-center gap-4 px-4 py-4"><div><p class="text-xs text-mute">Total</p><p class="text-xl font-extrabold">${rm(subtotal)}</p></div><button onClick=${onPlace} class="btn-primary flex-1">Place order</button></div></div>`}`;
+}
+
+/* ------------------------------------------------------------ seller console */
+const NAV = [["Overview", "LayoutDashboard"], ["Orders", "Receipt"], ["Products", "Package"], ["Shops", "Store"], ["Profile", "User"]];
+function Toggle({ checked, onChange, label }) {
+  return html`<button type="button" role="switch" aria-checked=${checked} aria-label=${label} onClick=${() => onChange(!checked)} class=${"relative h-6 w-11 shrink-0 rounded-full transition " + (checked ? "bg-emerald-500" : "bg-stone-300")}><span class=${"absolute top-0.5 left-0.5 h-5 w-5 rounded-full bg-white shadow transition " + (checked ? "translate-x-5" : "")}></span></button>`;
+}
+function SellerApp({ win }) {
+  const [page, setPage] = useState("Products");
+  const [toast, setToast] = useState("");
+  const pending = store.orders.filter((o) => o.status === "pending").length;
+  useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(""), 2200); return () => clearTimeout(t); }, [toast]);
+  const go = (label) => { if (label === "Orders" || label === "Products") { setPage(label); win.scrollTo(0, 0); } else setToast(`${label} isn't part of this mockup`); };
+  return html`<div class="min-h-dvh lg:pl-64">
+    <aside class="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col border-r border-line bg-white px-4 py-6 lg:flex"><div class="px-2"><${Logo} suffix="shop" /></div>
+      <nav class="mt-8 space-y-1">${NAV.map(([label, icon]) => html`<button key=${label} onClick=${() => go(label)} class=${"flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold transition " + (page === label ? "bg-ink text-white" : "text-stone-600 hover:bg-stone-100 hover:text-ink")}><${Icon} n=${icon} /> ${label}${label === "Orders" && pending > 0 && html`<span class="ml-auto rounded-full bg-brand-500 px-2 py-0.5 text-[11px] font-bold text-white">${pending}</span>`}</button>`)}</nav></aside>
+    <header class="sticky top-0 z-20 flex items-center justify-between border-b border-line bg-white px-4 py-3 lg:hidden"><${Logo} suffix="shop" /><span class="grid h-9 w-9 place-items-center"><${Icon} n="LogOut" /></span></header>
+    <main class="mx-auto max-w-6xl px-4 pt-6 pb-28 lg:px-10 lg:pt-10 lg:pb-12">${page === "Products" ? html`<${ProductsPage} setToast=${setToast} />` : html`<${OrdersPage} setToast=${setToast} />`}</main>
+    <nav class="fixed inset-x-3 bottom-3 z-30 grid grid-cols-5 rounded-2xl border border-line bg-white px-2 shadow-xl lg:hidden">${NAV.map(([label, icon]) => html`<button key=${label} onClick=${() => go(label)} class=${"relative flex flex-col items-center gap-1 py-2.5 text-[11px] font-semibold " + (page === label ? "text-brand-600" : "text-stone-400")}><${Icon} n=${icon} size=${21} />${label}${label === "Orders" && pending > 0 && html`<span class="absolute top-1.5 left-1/2 ml-2 rounded-full bg-brand-500 px-1.5 text-[10px] leading-4 text-white">${pending}</span>`}</button>`)}</nav>
+    ${toast && html`<p role="status" class="fixed inset-x-4 bottom-24 z-[70] mx-auto w-fit rounded-xl bg-ink px-4 py-2.5 text-sm font-semibold text-white shadow-float animate-fade">${toast}</p>`}
+  </div>`;
+}
+const Title = ({ title, subtitle, action }) => html`<div class="mb-6 flex flex-wrap items-end justify-between gap-4"><div><h1 class="text-2xl font-extrabold tracking-tight lg:text-[28px]">${title}</h1><p class="mt-1 text-sm text-mute">${subtitle}</p></div>${action}</div>`;
+
+const blankGroup = (kind) => kind === "addon"
+  ? { id: nextId(), name: "Add-ons", mode: "pick", items: {}, cats: ["Sides"], capped: true, cover: 0, max: 2, required: false }
+  : { id: nextId(), name: "", mode: "pick", items: {}, cats: [], capped: false, cover: null, max: 1, required: true };
+
+function ProductsPage({ setToast }) {
+  const [tab, setTab] = useState("Bundles");
+  const [draft, setDraft] = useState(null);
+  const [deleting, setDeleting] = useState(null);
+  const rows = tab === "Items" ? store.products : store.bundles;
+  const flip = (x, v) => change(() => { x.isAvailable = v; });
+  const start = (b) => setDraft(b ? JSON.parse(JSON.stringify(b)) : { id: null, name: "", description: "", price: null, image: null, isAvailable: true, groups: [blankGroup()] });
+  return html`<${Title} title="Products" subtitle=${`${store.products.length} items and ${store.bundles.length} bundle${store.bundles.length === 1 ? "" : "s"} on the menu`}
+      action=${tab === "Bundles" ? html`<button class="btn-primary" onClick=${() => start()}><${Icon} n="Plus" size=${16} /> Add bundle</button>` : html`<button class="btn-primary" onClick=${() => setToast("Adding items works as it does today")}><${Icon} n="Plus" size=${16} /> Add product</button>`} />
+    <div class="mb-5 flex gap-2">${["Items", "Bundles"].map((t) => html`<button key=${t} onClick=${() => setTab(t)} class=${"shrink-0 rounded-full px-4 py-2 text-sm font-semibold transition " + (tab === t ? "bg-ink text-white" : "bg-white text-stone-600 shadow-card hover:text-ink")}>${t}</button>`)}</div>
+    ${!rows.length ? html`<div class="card flex flex-col items-center px-6 py-14 text-center"><p class="font-bold">No bundles yet</p><p class="mt-1 max-w-sm text-sm text-mute">Sell a set meal, a mix and match, or let customers pick anything from a category.</p><button class="btn-primary mt-5" onClick=${() => start()}>Add bundle</button></div>`
+    : html`<div class="card divide-y divide-line overflow-hidden">${rows.map((x) => html`<div key=${tab + x.id} class="flex items-center gap-3.5 px-4 py-3.5 lg:px-5">
+        <${Img} src=${x.image} class=${"h-14 w-14 shrink-0 rounded-xl " + (x.isAvailable ? "" : "grayscale opacity-60")} iconSize=${18} />
+        <div class="min-w-0 flex-1"><p class="font-bold">${x.name}</p><p class="truncate text-xs text-mute">${tab === "Items" ? x.cat : x.groups.map((g) => g.name).join(" · ")}</p><p class="mt-0.5 text-sm font-bold">${rm(x.price)}</p></div>
+        <${Toggle} checked=${x.isAvailable} onChange=${(v) => flip(x, v)} label=${x.name + " available"} />
+        ${tab === "Bundles" && html`<div class="flex"><button onClick=${() => start(x)} aria-label=${"Edit " + x.name} class="grid h-9 w-9 place-items-center rounded-lg hover:bg-stone-100"><${Icon} n="Pencil" size=${16} /></button><button onClick=${() => setDeleting(x)} aria-label=${"Delete " + x.name} class="grid h-9 w-9 place-items-center rounded-lg text-rose-600 hover:bg-rose-50"><${Icon} n="Trash2" size=${16} /></button></div>`}
+      </div>`)}</div>`}
+    ${draft && html`<${BundleForm} key=${draft.id ?? "new"} initial=${draft} onClose=${() => setDraft(null)} onSaved=${(b) => { change((s) => { if (b.id) s.bundles = s.bundles.map((x) => (x.id === b.id ? b : x)); else s.bundles.push({ ...b, id: nextId() }); }); setDraft(null); setToast("Bundle saved. The customer menu is updated."); }} />`}
+    ${deleting && html`<div class="fixed inset-0 z-[60] grid place-items-center bg-black/40 p-4 animate-fade" onClick=${() => setDeleting(null)}><div role="dialog" aria-label="Delete bundle" class="w-full max-w-sm rounded-2xl bg-white p-6 shadow-float" onClick=${(e) => e.stopPropagation()}><h3 class="text-lg font-extrabold">Delete ${deleting.name}?</h3><p class="mt-2 text-sm text-mute">It disappears from the menu right away. Past orders keep their copy.</p><div class="mt-6 flex justify-end gap-2"><button class="btn-ghost" onClick=${() => setDeleting(null)}>Keep it</button><button class="btn bg-rose-600 text-white hover:bg-rose-700" onClick=${() => { change((s) => { s.bundles = s.bundles.filter((b) => b.id !== deleting.id); }); setDeleting(null); }}>Delete</button></div></div></div>`}`;
+}
+
+const Step = ({ n, label, onClick, disabled }) => html`<button type="button" onClick=${onClick} disabled=${disabled} aria-label=${label} class="grid h-9 w-9 place-items-center rounded-lg border border-line bg-white hover:bg-stone-50 disabled:opacity-40"><${Icon} n=${n} size=${15} /></button>`;
+/** Money box that keeps the typed text and reports sen. */
+function Money({ sen, onSen, label, class: cls = "" }) {
+  const [text, setText] = useState(sen == null ? "" : (sen / 100).toFixed(2));
+  return html`<input aria-label=${label} inputmode="decimal" placeholder="0.00" value=${text} class=${"input " + cls} onInput=${(e) => { const t = digits(e.target.value); e.target.value = t; setText(t); onSen(t === "" ? null : toSen(t)); }} />`;
+}
+
+/** Two-way switch: each side says in words what the customer pays. */
+function Pair({ label, value, onChange, options: opts }) {
+  return html`<div role="group" aria-label=${label} class="grid grid-cols-2 gap-1 rounded-xl bg-stone-100 p-1">${opts.map(([v, text]) => html`<button type="button" key=${String(v)} aria-pressed=${value === v} onClick=${() => value !== v && onChange(v)} class=${"rounded-lg px-3 py-2 text-[13px] font-bold whitespace-nowrap transition " + (value === v ? "bg-white text-ink shadow-card" : "text-mute hover:text-ink")}>${text}</button>`)}</div>`;
+}
+const RmBox = ({ plus, ...rest }) => html`<div class="relative"><span class="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2 text-sm font-bold text-mute">${plus ? "+ RM" : "RM"}</span><${Money} ...${rest} class=${plus ? "pl-14! font-bold" : "pl-11! font-bold"} /></div>`;
+/** One allowed item: free with the bundle, or an extra charge on top. */
+function ItemRule({ p, value, onChange, onRemove }) {
+  const [extra, setExtra] = useState(value !== 0);
+  return html`<div class="p-3">
+    <div class="flex items-center gap-3"><${Img} class="h-10 w-10 shrink-0 rounded-lg" iconSize=${16} /><div class="min-w-0 flex-1"><p class="text-sm font-bold">${p.name}</p><p class="text-xs text-mute">Menu price ${rm(p.price)}</p></div>
+      <button type="button" onClick=${onRemove} aria-label=${"Remove " + p.name} class="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-mute hover:bg-stone-100"><${Icon} n="X" size=${16} /></button></div>
+    <div class="mt-2.5"><${Pair} label=${"Price of " + p.name + " in this bundle"} value=${extra} options=${[[false, "Included"], [true, "Extra charge"]]} onChange=${(v) => { setExtra(v); onChange(v ? null : 0); }} /></div>
+    ${extra && html`<div class="mt-2"><${RmBox} plus sen=${value} label=${"Extra charge for " + p.name + " in ringgit"} onSen=${onChange} /></div>`}
+  </div>`;
+}
+function ItemPicker({ g, onItems }) {
+  const chosen = store.products.filter((p) => p.id in g.items);
+  const [adding, setAdding] = useState(!chosen.length);
+  const rest = store.products.filter((p) => !(p.id in g.items));
+  const put = (id, v) => onItems({ ...g.items, [id]: v });
+  const drop = (id) => { const items = { ...g.items }; delete items[id]; onItems(items); };
+  return html`<div><span class="label">Items they can choose</span>
+    ${chosen.length > 0 && html`<div class="divide-y divide-line rounded-2xl border border-line">${chosen.map((p) => html`<${ItemRule} key=${p.id} p=${p} value=${g.items[p.id]} onChange=${(v) => put(p.id, v)} onRemove=${() => drop(p.id)} />`)}</div>`}
+    ${adding && rest.length > 0 ? html`<div class="mt-2 rounded-2xl bg-stone-50 p-3">
+      <div class="flex items-center justify-between"><p class="text-sm font-bold">Tap items to add</p>${chosen.length > 0 && html`<button type="button" onClick=${() => setAdding(false)} class="px-2 py-1 text-sm font-bold text-brand-600">Done</button>`}</div>
+      ${CATS.map((c) => { const list = rest.filter((p) => p.cat === c); return list.length ? html`<div key=${c}><p class="mt-3 mb-1.5 text-xs font-bold text-mute">${c}</p><div class="flex flex-wrap gap-2">${list.map((p) => html`<button type="button" key=${p.id} aria-label=${"Add " + p.name} onClick=${() => put(p.id, g.required ? 0 : p.price)} class="inline-flex items-center gap-1.5 rounded-full border border-line bg-white px-3 py-2 text-[13px] font-semibold hover:border-brand-500"><${Icon} n="Plus" size=${14} class="text-brand-500" /> ${p.name}</button>`)}</div></div>` : null; })}</div>`
+    : rest.length > 0 && html`<button type="button" onClick=${() => setAdding(true)} class="btn-ghost mt-2 w-full"><${Icon} n="Plus" size=${16} /> Add items</button>`}
+  </div>`;
+}
+/** For "anything from a category": is every item free, or only up to a price? */
+function CategoryPrice({ g, onChange }) {
+  const list = options({ ...g, cover: Number.isFinite(g.cover) ? g.cover : 0 });
+  return html`<div><span class="label">Pricier items</span>
+    <${Pair} label="Pricier items" value=${!!g.capped} options=${[[false, "All included"], [true, "Charge extra"]]} onChange=${(v) => onChange({ capped: v })} />
+    ${g.capped && html`<div class="mt-3"><p class="mb-1.5 text-[13px] text-stone-700">Included if the menu price is up to</p><${RmBox} sen=${g.cover} label="Included up to this menu price, in ringgit" onSen=${(v) => onChange({ cover: v })} /><p class="mt-1.5 text-xs text-mute">Above that, customers pay only the difference.</p></div>`}
+    ${list.length > 0 && html`<div class="mt-3 rounded-2xl bg-stone-50 px-4 py-3"><p class="text-xs font-bold text-mute">What customers will see</p>${list.map(({ p, extra }) => html`<div key=${p.id} class="mt-2 flex items-center justify-between gap-3 text-sm"><span class="min-w-0"><span class="font-semibold">${p.name}</span> <span class="text-xs text-mute">${rm(p.price)}</span></span><span class=${"shrink-0 font-bold " + (extra ? "text-brand-600" : "text-emerald-700")}>${extra ? "+" + rm(extra) : "Included"}</span></div>`)}</div>`}
+  </div>`;
+}
+
+function BundleForm({ initial, onClose, onSaved }) {
+  const [d, setD] = useState(initial);
+  const [openId, setOpenId] = useState(initial.groups[0]?.id ?? 0);
+  const [errors, setErrors] = useState({});
+  const file = useRef(null);
+  const set = (patch) => { setD((x) => ({ ...x, ...patch })); setErrors({}); };
+  const setGroup = (id, patch) => { setD((x) => ({ ...x, groups: x.groups.map((g) => (g.id === id ? { ...g, ...patch } : g)) })); setErrors({}); };
+  const add = (kind) => { const g = blankGroup(kind); set({ groups: [...d.groups, g] }); setOpenId(g.id); };
+  const move = (i, by) => { const groups = [...d.groups]; [groups[i], groups[i + by]] = [groups[i + by], groups[i]]; set({ groups }); };
+
+  function save() {
+    const bad = {};
+    if (!d.name.trim()) bad.name = "Enter a bundle name";
+    if (d.price == null || !Number.isFinite(d.price)) bad.price = "Enter a price, for example 15.90";
+    if (!d.groups.length) bad.groups = "Add at least one choice";
+    for (const g of d.groups) {
+      if (!g.name.trim()) bad[g.id] = "Give this choice a name";
+      else if (!options(g).length) bad[g.id] = g.mode === "pick" ? "Add at least one item" : "Choose at least one category";
+      else if (g.mode === "pick") { const p = store.products.find((x) => x.id in g.items && !Number.isFinite(g.items[x.id] ?? NaN)); if (p) bad[g.id] = `Enter the extra charge for ${p.name}, or set it to Included`; }
+      else if (g.capped && !Number.isFinite(g.cover ?? NaN)) bad[g.id] = "Enter the price that's included, or choose All included";
+    }
+    setErrors(bad);
+    const firstGroup = d.groups.find((g) => bad[g.id]);
+    if (firstGroup) setOpenId(firstGroup.id);
+    if (Object.keys(bad).length) return;
+    onSaved({ ...d, name: d.name.trim(), groups: d.groups.map((g) => ({ ...g, cover: g.cover ?? 0, items: Object.fromEntries(Object.entries(g.items).map(([k, v]) => [k, v ?? 0])) })) });
+  }
+  const summary = (g) => `${pickRule(g)} from ${g.mode === "any" ? (g.cats.join(", ") || "no category yet") : options(g).length + " item" + (options(g).length === 1 ? "" : "s")}`;
+  const Err = ({ k }) => errors[k] ? html`<p role="alert" class="mt-1.5 text-xs font-medium text-rose-600">${errors[k]}</p>` : null;
+
+  return html`<div class="fixed inset-0 z-50 flex justify-end bg-black/40 animate-fade" onClick=${onClose}><div role="dialog" aria-label="Bundle" class="flex h-full w-full max-w-lg flex-col bg-white shadow-float animate-drawer" onClick=${(e) => e.stopPropagation()}>
+    <div class="flex items-center justify-between border-b border-line px-6 py-4"><h2 class="text-lg font-extrabold">${d.id ? "Edit bundle" : "New bundle"}</h2><button onClick=${onClose} aria-label="Close" class="grid h-9 w-9 place-items-center rounded-full hover:bg-stone-100"><${Icon} n="X" /></button></div>
+    <div class="flex-1 space-y-5 overflow-y-auto px-6 py-5">
+      <div><span class="label">Photo</span>
+        <button type="button" onClick=${() => file.current.click()} class="relative flex aspect-[16/8] w-full flex-col items-center justify-center gap-2 overflow-hidden rounded-2xl border-2 border-dashed border-line bg-stone-50 text-mute">${d.image ? html`<${Img} src=${d.image} class="absolute inset-0 h-full w-full" />` : html`<${Icon} n="ImagePlus" size=${28} sw=${1.6} /><span class="text-sm font-semibold text-ink">Upload a photo</span><span class="px-4 text-xs">JPG, PNG or WebP up to 5 MB.</span>`}</button>
+        <input ref=${file} type="file" accept="image/*" class="hidden" onChange=${(e) => { const f = e.target.files[0]; if (f) set({ image: URL.createObjectURL(f) }); }} /></div>
+      <div><label class="label" for="b-name">Name</label><input id="b-name" class="input" maxlength="80" placeholder="e.g. Lepak Set" value=${d.name} onInput=${(e) => set({ name: e.target.value })} /><${Err} k="name" /></div>
+      <div><label class="label" for="b-desc">Description</label><textarea id="b-desc" class="input resize-none" rows="2" maxlength="500" placeholder="What do they get?" value=${d.description} onInput=${(e) => set({ description: e.target.value })}></textarea></div>
+      <div><span class="label">Bundle price</span><${RmBox} sen=${d.price} label="Bundle price in ringgit" onSen=${(v) => set({ price: v })} /><${Err} k="price" /></div>
+
+      <div><p class="text-sm font-extrabold">What's in the bundle</p><p class="mt-0.5 text-xs text-mute">Customers go through these from top to bottom.</p>
+        <div class="mt-3 space-y-3">${d.groups.map((g, i) => { const open = openId === g.id; return html`<div key=${g.id} class=${"rounded-2xl border " + (errors[g.id] ? "border-rose-300" : "border-line")}>
+          <button type="button" aria-expanded=${open} onClick=${() => setOpenId(open ? 0 : g.id)} class="flex w-full items-center gap-3 px-4 py-3 text-left"><span class="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-brand-50 text-xs font-extrabold text-brand-600">${i + 1}</span><span class="min-w-0 flex-1"><span class="block truncate text-sm font-bold">${g.name || "New choice"}</span><span class="block truncate text-xs text-mute">${summary(g)}</span></span><${Icon} n=${open ? "ChevronUp" : "ChevronDown"} class="text-mute" /></button>
+          ${open && html`<div class="space-y-4 border-t border-line px-4 py-4">
+            <div><label class="label" for=${"g-" + g.id}>Choice name</label><input id=${"g-" + g.id} class="input" maxlength="50" placeholder="e.g. Choose your main" value=${g.name} onInput=${(e) => setGroup(g.id, { name: e.target.value })} /></div>
+            <div><span class="label">Customers can pick</span><div class="grid grid-cols-2 gap-1 rounded-2xl bg-stone-100 p-1">${[["pick", "Specific items", "You choose them"], ["any", "Anything", "From a category"]].map(([m, a, b]) => html`<button type="button" aria-pressed=${g.mode === m} onClick=${() => setGroup(g.id, { mode: m })} class=${"rounded-xl px-2 py-2 transition " + (g.mode === m ? "bg-white shadow-card" : "text-stone-600 hover:text-ink")}><span class="block text-sm font-bold">${a}</span><span class=${"block text-[11px] " + (g.mode === m ? "text-brand-600" : "text-mute")}>${b}</span></button>`)}</div></div>
+            ${g.mode === "pick" ? html`<${ItemPicker} g=${g} onItems=${(items) => setGroup(g.id, { items })} />`
+            : html`<div><span class="label">Categories</span><div class="flex flex-wrap gap-2"><button type="button" aria-pressed=${g.cats.length === CATS.length} onClick=${() => setGroup(g.id, { cats: g.cats.length === CATS.length ? [] : [...CATS] })} class=${"rounded-full px-4 py-2 text-sm font-semibold " + (g.cats.length === CATS.length ? "bg-ink text-white" : "bg-stone-100 text-stone-600")}>Whole menu</button>${CATS.map((c) => { const on = g.cats.includes(c); return html`<button type="button" key=${c} aria-pressed=${on} onClick=${() => setGroup(g.id, { cats: on ? g.cats.filter((x) => x !== c) : [...g.cats, c] })} class=${"rounded-full px-4 py-2 text-sm font-semibold " + (on ? "bg-ink text-white" : "bg-stone-100 text-stone-600")}>${c}</button>`; })}</div></div>
+              <${CategoryPrice} g=${g} onChange=${(patch) => setGroup(g.id, patch)} />`}
+            <div class="space-y-3 rounded-2xl bg-stone-50 p-4">
+              <div class="flex items-center justify-between gap-4"><span><span class="block text-sm font-semibold">How many</span><span class="text-xs text-mute">${pickRule(g)}</span></span><span class="flex items-center gap-1"><${Step} n="Minus" label="Fewer picks" disabled=${g.max <= 1} onClick=${() => setGroup(g.id, { max: g.max - 1 })} /><span class="w-7 text-center text-sm font-extrabold">${g.max}</span><${Step} n="Plus" label="More picks" disabled=${g.max >= 10} onClick=${() => setGroup(g.id, { max: g.max + 1 })} /></span></div>
+              <div class="flex items-center justify-between gap-4"><span><span class="block text-sm font-semibold">Required</span><span class="text-xs text-mute">Turn off for add-ons</span></span><${Toggle} checked=${g.required} label="Required" onChange=${(v) => setGroup(g.id, { required: v })} /></div></div>
+            <div class="flex items-center gap-1"><${Step} n="ArrowUp" label="Move up" disabled=${i === 0} onClick=${() => move(i, -1)} /><${Step} n="ArrowDown" label="Move down" disabled=${i === d.groups.length - 1} onClick=${() => move(i, 1)} /><button type="button" onClick=${() => set({ groups: d.groups.filter((x) => x.id !== g.id) })} class="btn ml-auto px-3 text-rose-600 hover:bg-rose-50"><${Icon} n="Trash2" size=${15} /> Remove</button></div>
+          </div>`}
+          ${errors[g.id] && html`<p role="alert" class="px-4 pb-3 text-xs font-medium text-rose-600">${errors[g.id]}</p>`}
+        </div>`; })}</div>
+        <${Err} k="groups" />
+        <div class="mt-3 grid grid-cols-2 gap-2"><button type="button" class="btn-ghost px-3" onClick=${() => add()}><${Icon} n="Plus" size=${16} /> Add choice</button><button type="button" class="btn-ghost px-3" onClick=${() => add("addon")}><${Icon} n="Plus" size=${16} /> Add add-ons</button></div>
+      </div>
+      <div class="flex items-center justify-between gap-4 rounded-2xl bg-stone-50 p-4"><span><span class="block text-sm font-semibold">Available</span><span class="text-xs text-mute">Turn off to hide it from the menu</span></span><${Toggle} checked=${d.isAvailable} label="Available" onChange=${(v) => set({ isAvailable: v })} /></div>
+    </div>
+    <div class="border-t border-line px-6 py-4">${Object.keys(errors).length > 0 && html`<p role="alert" class="mb-3 rounded-xl bg-rose-50 px-3.5 py-2.5 text-sm font-medium text-rose-700">Not saved yet. ${Object.values(errors)[0]}.</p>`}<div class="flex gap-2"><button class="btn-ghost flex-1" onClick=${onClose}>Cancel</button><button class="btn-primary flex-1" onClick=${save}>${d.id ? "Save changes" : "Add to menu"}</button></div></div>
+  </div></div>`;
+}
+
+const STATUS = { pending: ["New", "bg-amber-100 text-amber-800", "preparing", "Accept and prepare", "ChefHat", "btn-primary"], preparing: ["Preparing", "bg-sky-100 text-sky-800", "ready", "Mark ready", "BellRing", "btn bg-emerald-600 text-white hover:bg-emerald-700"], ready: ["Ready", "bg-emerald-100 text-emerald-800", "completed", "Complete", "Check", "btn-dark"], completed: ["Completed", "bg-stone-100 text-stone-600"] };
+function OrdersPage({ setToast }) {
+  return html`<${Title} title="Orders" subtitle="Live updates. New orders chime." />
+    ${!store.orders.length ? html`<div class="card flex flex-col items-center px-6 py-14 text-center"><p class="font-bold">No orders in progress</p><p class="mt-1 max-w-sm text-sm text-mute">Place an order on the customer side and it appears here.</p></div>`
+    : html`<div class="grid items-start gap-4 md:grid-cols-2 xl:grid-cols-3">${store.orders.map((o) => { const [label, tone, to, action, icon, style] = STATUS[o.status]; return html`<article key=${o.id} class="card flex flex-col overflow-hidden">
+      <header class="flex items-start justify-between gap-3 border-b border-line px-5 py-4"><div><p class="font-mono text-lg font-extrabold">${o.code}</p><p class="mt-0.5 text-xs text-mute">Kopi Lah · just now</p></div><span class=${"inline-flex rounded-full px-2.5 py-1 text-[11px] font-bold " + tone}>${label}</span></header>
+      <div class="flex flex-wrap gap-2 px-5 pt-4 text-xs font-semibold"><span class="inline-flex items-center gap-1 rounded-lg bg-stone-100 px-2 py-1"><${Icon} n="Utensils" size=${13} /> Table 7</span><span class="rounded-lg bg-stone-100 px-2 py-1">Aina</span></div>
+      <ul class="space-y-3 px-5 py-4 text-sm">${o.items.map((l) => html`<li key=${l.key} class="flex gap-2"><span class="w-7 font-extrabold text-brand-600">${l.qty}x</span><span class="flex-1"><span class="font-semibold">${l.name}</span>${l.detail.map((x) => html`<span class="mt-0.5 block text-stone-600">${x.qty * l.qty}x ${x.name}</span>`)}${l.note && html`<span class="mt-0.5 block text-xs font-semibold text-amber-700">${l.note}</span>`}</span><span class="text-mute">${rm(l.price * l.qty)}</span></li>`)}</ul>
+      <footer class="mt-auto border-t border-line px-5 py-4"><div class="flex items-center justify-between text-sm"><span class="font-extrabold">${rm(o.total)}</span><button onClick=${() => change(() => { o.paid = !o.paid; })} class=${"rounded-lg px-2.5 py-1 text-xs font-bold transition " + (o.paid ? "bg-emerald-100 text-emerald-800" : "bg-stone-100 text-stone-600 hover:bg-stone-200")}>${o.paid ? "Paid" : "Mark as paid"}</button></div>
+        <div class="mt-3 grid grid-cols-2 gap-2"><button class="btn-ghost px-3" onClick=${() => setToast("Printing works as it does today")}><${Icon} n="Printer" size=${16} /> Print</button><button class="btn-ghost px-3" onClick=${() => setToast("Downloading works as it does today")}><${Icon} n="Download" size=${16} /> Download</button></div>
+        ${to && html`<button class=${style + " mt-3 w-full"} onClick=${() => change(() => { o.status = to; })}><${Icon} n=${icon} size=${16} /> ${action}</button>`}</footer>
+    </article>`; })}</div>`}`;
+}
+
+/* ------------------------------------------------------------ stage: each app in its own frame, so sizes and fixed bars are real */
+function Frame({ app, css, wide, title }) {
+  const ref = useRef(null);
+  const [root, setRoot] = useState(null);
+  useEffect(() => {
+    const frame = ref.current;
+    frame.onload = () => setRoot(frame.contentDocument.getElementById("root"));
+    frame.srcdoc = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"><style type="text/tailwindcss">${document.getElementById("theme").textContent}${document.getElementById(css).innerHTML.replaceAll("&gt;", ">").replaceAll("&amp;", "&")}</style><script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"><\/script></head><body class="min-h-dvh"><div id="root"></div></body></html>`;
+  }, []);
+  useEffect(() => { if (root) render(html`<${app} win=${ref.current.contentWindow} />`, root); });
+  return html`<iframe ref=${ref} title=${title} class=${"block bg-white " + (wide ? "h-[800px] w-full max-w-[1280px] rounded-2xl border border-line shadow-float" : "h-[844px] max-h-[calc(100dvh-7rem)] min-h-[560px] w-[390px] max-w-full rounded-[36px] border-8 border-ink shadow-float")}></iframe>`;
+}
+function Stage() {
+  const [, tick] = useState(0);
+  const [view, setView] = useState(innerWidth < 840 ? "Customer" : "Both");
+  const [wide, setWide] = useState(false);
+  repaint = () => tick((n) => n + 1);
+  const show = (who) => view === "Both" || view === who;
+  const chip = (on) => "rounded-full px-4 py-2 text-sm font-semibold transition " + (on ? "bg-ink text-white" : "bg-white text-stone-600 shadow-card hover:text-ink");
+  return html`<div class="min-h-dvh px-4 py-5">
+    <div class="mx-auto flex max-w-[1280px] flex-wrap items-center gap-2"><h1 class="mr-auto text-lg font-extrabold">Bundles mockup</h1>
+      ${["Both", "Customer", "Seller"].map((v) => html`<button key=${v} aria-pressed=${view === v} onClick=${() => { setView(v); if (v !== "Seller") setWide(false); }} class=${chip(view === v)}>${v}</button>`)}
+      ${view === "Seller" && html`<button aria-pressed=${wide} onClick=${() => setWide(!wide)} class=${chip(wide)}>Desktop size</button>`}</div>
+    <div class="mt-5 flex flex-wrap justify-center gap-6">
+      <div class=${show("Seller") ? "contents" : "hidden"}><${Frame} app=${SellerApp} css="seller-css" wide=${wide} title="Seller console" /></div>
+      <div class=${show("Customer") ? "contents" : "hidden"}><${Frame} app=${CustomerApp} css="customer-css" title="Customer app" /></div>
+    </div></div>`;
+}
+render(html`<${Stage} />`, document.getElementById("stage"));
+</script>
+</body>
+</html>

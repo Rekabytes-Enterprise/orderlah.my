@@ -38,6 +38,37 @@ export type Product = {
   isFeatured: boolean;
 };
 
+/** One line of a bundle, such as "Choose your main". */
+export type BundleChoice = {
+  id: number;
+  name: string;
+  /** "items": only the listed ones. "categories": anything from them. */
+  mode: "items" | "categories";
+  items: { productId: number; extra: number }[];
+  categoryIds: number[];
+  wholeMenu: boolean;
+  /** Menu price in sen covered by the bundle; null includes everything. */
+  includedUpTo: number | null;
+  max: number;
+  /** Required choices need exactly `max` picks, others at most `max`. */
+  required: boolean;
+};
+
+export type Bundle = {
+  id: number;
+  shopId: number;
+  shopName: string;
+  name: string;
+  description: string;
+  price: number;
+  image: string | null;
+  isAvailable: boolean;
+  choices: BundleChoice[];
+};
+
+/** Picked for one bundle; `extra` is in sen for the whole pick. */
+export type BundlePick = { choiceId: number; productId: number; name: string; qty: number; extra: number };
+
 export type VoucherOffer = {
   code: string;
   kind: "percent" | "fixed";
@@ -47,7 +78,7 @@ export type VoucherOffer = {
   validTo: number | null;
 };
 
-export type ShopDetail = Shop & { categories: Category[]; products: Product[]; vouchers: VoucherOffer[] };
+export type ShopDetail = Shop & { categories: Category[]; products: Product[]; bundles: Bundle[]; vouchers: VoucherOffer[] };
 
 export type OrderStatus = "pending" | "preparing" | "ready" | "completed" | "cancelled";
 
@@ -82,7 +113,7 @@ export type Order = {
   paymentStatus: "unpaid" | "paid";
   createdAt: number;
   updatedAt: number;
-  items: { id: number; productId: number | null; name: string; image: string | null; price: number; qty: number; note: string }[];
+  items: { id: number; productId: number | null; name: string; image: string | null; price: number; qty: number; note: string; bundleId: number | null; picks: BundlePick[] }[];
 };
 
 export type LoyaltyEntry = {

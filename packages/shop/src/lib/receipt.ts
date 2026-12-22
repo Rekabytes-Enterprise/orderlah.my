@@ -39,7 +39,7 @@ export type ReceiptRow =
   | { t: "center"; text: string }
   | { t: "pair"; left: string; right: string; strong?: boolean }
   | { t: "total"; left: string; right: string }
-  | { t: "item"; qty: number; name: string; amount: string; note: string }
+  | { t: "item"; qty: number; name: string; amount: string; picks: string[]; note: string }
   | { t: "text"; label: string; text: string }
   | { t: "rule" };
 
@@ -66,7 +66,7 @@ export function receiptRows(order: Order, shop?: Pick<Shop, "phone"> | null): Re
   if (order.customerPhone) rows.push({ t: "pair", left: "Phone", right: order.customerPhone });
   if (order.type === "delivery" && order.deliveryAddress) rows.push({ t: "text", label: "Deliver to", text: order.deliveryAddress });
   rows.push({ t: "rule" });
-  for (const item of order.items) rows.push({ t: "item", qty: item.qty, name: item.name, amount: rm(item.price * item.qty), note: item.note });
+  for (const item of order.items) rows.push({ t: "item", qty: item.qty, name: item.name, amount: rm(item.price * item.qty), picks: item.picks.map((p) => `${p.qty * item.qty}x ${p.name}`), note: item.note });
   rows.push({ t: "rule" });
   rows.push({ t: "pair", left: "Subtotal", right: rm(order.subtotal) });
   if (order.voucherCode && order.voucherDiscount > 0) rows.push({ t: "pair", left: `Voucher ${order.voucherCode}`, right: `-${rm(order.voucherDiscount)}` });
@@ -199,6 +199,7 @@ export async function receiptPdf(rows: ReceiptRow[], size: PaperSize): Promise<U
           }
           draws.push({ text: t, x: margin + indent, y: at, font: bold, size: base });
         });
+        for (const pick of row.picks) for (const t of wrap(pick, regular, base, inner - indent)) left(t, regular, base, ink, indent);
         if (row.note) for (const t of wrap(row.note, regular, base * 0.92, inner - indent)) left(t, regular, base * 0.92, mute, indent);
         break;
       }

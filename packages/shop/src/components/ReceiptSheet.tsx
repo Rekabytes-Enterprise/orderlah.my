@@ -54,6 +54,7 @@ export function ReceiptPaper({ rows, size, style }: { rows: ReceiptRow[]; size: 
                   <span className="min-w-0 flex-1 break-words">{row.name}</span>
                   <span className="shrink-0 font-normal">{row.amount}</span>
                 </p>
+                {row.picks.map((pick, n) => <p key={n} className="pl-[2.2em] break-words">{pick}</p>)}
                 {row.note && <p className="pl-[2.2em] text-[0.92em] break-words text-black/65">{row.note}</p>}
               </div>
             );
